@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <title>Motion → MIDI | Calibrate</title>
+    <style>
+        :root {
+            --bg: #0f1115;
+            --card: #181b22;
+            --border: #2a2f3a;
+            --text: #e6e9ef;
+            --muted: #8b93a7;
+            --accent: #4f8cff;
+            --warn: #f59e0b;
+        }
+
+        * {
+            box-sizing: border-box;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+
+        body {
+            margin: 0;
+            padding: 14px;
+            background: var(--bg);
+            color: var(--text);
+        }
+
+        nav {
+            display: flex;
+            gap: 6px;
+            margin-bottom: 14px;
+            overflow-x: auto;
+        }
+
+        nav a {
+            text-decoration: none;
+            color: var(--muted);
+            background: var(--card);
+            border: 1px solid var(--border);
+            padding: 7px 11px;
+            border-radius: 8px;
+            font-size: 0.82rem;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+
+        nav a.active {
+            color: #fff;
+            background: var(--accent);
+            border-color: var(--accent);
+        }
+
+        .card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 14px;
+            margin-bottom: 12px;
+        }
+
+        .row {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-bottom: 8px;
+        }
+
+        label {
+            font-size: 0.8rem;
+            color: var(--muted);
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            flex: 1;
+            min-width: 90px;
+        }
+
+        input,
+        select {
+            background: #101318;
+            color: var(--text);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 7px;
+            width: 100%;
+        }
+
+        button {
+            background: var(--warn);
+            color: #0f1115;
+            border: none;
+            border-radius: 8px;
+            padding: 9px 12px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        button.primary {
+            background: var(--accent);
+            color: #fff;
+        }
+
+        .box {
+            background: #101318;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 10px;
+            font-size: 0.82rem;
+            line-height: 1.45;
+        }
+    </style>
+</head>
+
+<body>
+    <nav>
+        <a href="./index.html">Live</a>
+        <a href="./gestures.html">Gestures</a>
+        <a href="./calibrate.html" class="active">Calibrate</a>
+        <a href="./presets.html">Presets</a>
+    </nav>
+
+    <div class="card">
+        <div class="row">
+            <label>Threshold (m/s²) <input type="number" id="thresh" step="0.5" min="2" max="35" /></label>
+            <label>Max Spike (ms) <input type="number" id="maxSpike" min="40" max="400" /></label>
+            <label>Wave Filter <select id="waveFilter">
+                    <option value="1">On</option>
+                    <option value="0">Off</option>
+                </select></label>
+        </div>
+        <div class="row" style="margin-bottom:0;">
+            <button id="calBtn" style="flex:1;">Run 5s Tap Calibration</button>
+            <button id="saveCalBtn" class="primary">Save Tuning</button>
+        </div>
+    </div>
+
+    <div class="card">
+        <div id="resultBox" class="box">Tap "Run 5s Tap Calibration" and tap once or twice at normal playing force.
+        </div>
+    </div>
+
+    <script type="module">
+        import { engine } from './js/engine.js';
+        import { saveActiveConfig } from './js/storage.js';
+
+        const el = (id) => document.getElementById(id);
+
+        function syncInputs() {
+            el('thresh').value = engine.config.tap.threshold;
+            el('maxSpike').value = engine.config.tap.maxSpikeMs;
+            el('waveFilter').value = engine.config.tap.waveFilter ? '1' : '0';
+        }
+
+        el('calBtn').addEventListener('click', () => {
+            el('resultBox').textContent = 'Listening for 5 seconds... tap once or twice.';
+            engine.startCalibration(5000, (res) => {
+                if (!res.ok) {
+                    el('resultBox').textContent = res.message;
+                    return;
+                }
+                el('thresh').value = res.suggestedThreshold;
+                if (res.suggestedWindow) el('maxSpike').value = engine.config.tap.maxSpikeMs;
+                const next = JSON.parse(JSON.stringify(engine.config));
+                next.tap.threshold = res.suggestedThreshold;
+                if (res.suggestedWindow) next.doubleTap.windowMs = res.suggestedWindow;
+                saveActiveConfig(engine.presetName, next, true);
+                engine.reloadConfig();
+                el('resultBox').innerHTML =
+                    `Taps seen: <strong>${res.peakCount}</strong> (${res.weakest.toFixed(1)}–${res.maxPeak.toFixed(1)} m/s²)<br>` +
+                    `Suggested Threshold: <strong>${res.suggestedThreshold} m/s²</strong>` +
+                    (res.suggestedWindow ? `<br>Suggested Double-Tap Window: <strong>${res.suggestedWindow} ms</strong>` : '');
+            });
+        });
+
+        el('saveCalBtn').addEventListener('click', () => {
+            const next = JSON.parse(JSON.stringify(engine.config));
+            next.tap.threshold = Number(el('thresh').value) || 12;
+            next.tap.maxSpikeMs = Number(el('maxSpike').value) || 120;
+            next.tap.waveFilter = el('waveFilter').value === '1';
+            saveActiveConfig(engine.presetName, next, true);
+            engine.reloadConfig();
+            el('resultBox').textContent = 'Saved threshold and wave filter settings.';
+        });
+
+        syncInputs();
+    </script>
+</body>
+
+</html>

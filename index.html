@@ -1,9 +1,10 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-  <title>Motion to MIDI</title>
+  <title>Motion → MIDI | Live</title>
   <style>
     :root {
       --bg: #0f1115;
@@ -12,740 +13,224 @@
       --text: #e6e9ef;
       --muted: #8b93a7;
       --accent: #4f8cff;
-      --accent2: #a855f7;
-      --warn: #f59e0b;
-      --danger: #e05252;
       --success: #34c77b;
+      --danger: #e05252;
     }
-    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); }
-    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
-    h1 { font-size: 1.15rem; margin: 0; }
-    button {
-      background: var(--accent); color: #fff; border: none; border-radius: 8px;
-      padding: 8px 12px; font-size: 0.85rem; font-weight: 600; cursor: pointer;
+
+    * {
+      box-sizing: border-box;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
-    button:active { transform: scale(0.98); }
-    button.secondary { background: #262b36; color: var(--text); border: 1px solid var(--border); }
-    button.calibrate { background: #262b36; color: var(--warn); border: 1px solid var(--warn); }
-    button.calibrate.active { background: var(--warn); color: #0f1115; }
-    button.danger { background: var(--danger); }
+
+    body {
+      margin: 0;
+      padding: 14px;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    nav {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 14px;
+      overflow-x: auto;
+    }
+
+    nav a {
+      text-decoration: none;
+      color: var(--muted);
+      background: var(--card);
+      border: 1px solid var(--border);
+      padding: 7px 11px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    nav a.active {
+      color: #fff;
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
     .card {
-      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
-      padding: 14px; margin-bottom: 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 12px;
     }
-    .card h2 { font-size: 0.9rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 0 0 10px 0; }
-    .row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
-    label { font-size: 0.82rem; color: var(--muted); display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 90px; }
-    select, input[type="number"], input[type="text"], input[type="range"] {
-      background: #101318; color: var(--text); border: 1px solid var(--border);
-      border-radius: 6px; padding: 7px 8px; font-size: 0.88rem; width: 100%;
+
+    .row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
     }
-    .meter-bg { width: 100%; height: 8px; background: #101318; border-radius: 4px; overflow: hidden; margin-top: 6px; }
-    .meter-fill { height: 100%; width: 0%; background: var(--success); transition: width 0.06s linear; }
-    .cal-box {
-      display: none; margin-top: 10px; padding: 10px; border-radius: 8px;
-      background: #101318; border: 1px solid var(--border); font-size: 0.82rem; line-height: 1.4;
+
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
     }
-    .cal-box strong { color: var(--warn); }
+
+    button.secondary {
+      background: #262b36;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    select {
+      background: #101318;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px;
+      flex: 1;
+    }
+
+    .meter-bg {
+      width: 100%;
+      height: 9px;
+      background: #101318;
+      border-radius: 5px;
+      overflow: hidden;
+      margin-top: 8px;
+    }
+
+    .meter-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--success);
+      transition: width 0.06s linear;
+    }
+
     .log {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem;
-      background: #0a0c0f; border: 1px solid var(--border); border-radius: 8px;
-      padding: 8px; height: 115px; overflow-y: auto; color: #a7b4cc;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.78rem;
+      background: #0a0c0f;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px;
+      height: 130px;
+      overflow-y: auto;
+      color: #a7b4cc;
     }
-    #blackoutOverlay {
-      display: none; position: fixed; inset: 0; background: #000000; z-index: 9999;
-      flex-direction: column; justify-content: flex-end; align-items: center; padding-bottom: 40px;
+
+    #blackout {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: #000;
+      z-index: 9999;
+      justify-content: center;
+      align-items: flex-end;
+      padding-bottom: 42px;
     }
-    #unlockBtn {
-      background: #0a0a0a; color: #333; border: 1px solid #1a1a1a; padding: 14px 24px;
-      border-radius: 12px; font-size: 0.85rem; user-select: none; -webkit-user-select: none;
+
+    #wakeBtn {
+      background: #0a0a0a;
+      color: #333;
+      border: 1px solid #1a1a1a;
+      padding: 14px 24px;
+      border-radius: 12px;
     }
   </style>
 </head>
+
 <body>
+  <nav>
+    <a href="./index.html" class="active">Live</a>
+    <a href="./gestures.html">Gestures</a>
+    <a href="./calibrate.html">Calibrate</a>
+    <a href="./presets.html">Presets</a>
+  </nav>
 
-  <header>
-    <h1>Motion → MIDI</h1>
-    <div style="display:flex; gap:6px;">
-      <button id="startBtn">Start Sensors</button>
-      <button id="blackoutBtn" class="secondary">Blackout</button>
-    </div>
-  </header>
-
-  <!-- Presets Card -->
   <div class="card">
-    <h2>Presets</h2>
-    <div class="row">
-      <select id="presetSelect" style="flex:2;"></select>
-      <button id="deletePresetBtn" class="danger" title="Delete selected preset">Del</button>
+    <div class="row" style="justify-content: space-between; margin-bottom: 10px;">
+      <div>
+        <div style="font-size:0.75rem; color:var(--muted);">ACTIVE PRESET</div>
+        <strong id="activePresetLabel">—</strong>
+      </div>
+      <div class="row">
+        <button id="startBtn">Start Sensors</button>
+        <button id="blackoutBtn" class="secondary">Blackout</button>
+      </div>
     </div>
-    <div class="row" style="margin-bottom:0;">
-      <input type="text" id="presetName" placeholder="Preset name (e.g. QC Switches E & F)" style="flex:2;" />
-      <button id="savePresetBtn" class="secondary">Save Preset</button>
+    <div class="row">
+      <select id="portSelect">
+        <option value="">Scanning MIDI...</option>
+      </select>
+      <button id="rescanBtn" class="secondary">Rescan</button>
+    </div>
+    <div class="meter-bg">
+      <div id="tapMeter" class="meter-fill"></div>
     </div>
   </div>
 
-  <!-- MIDI Routing -->
   <div class="card">
-    <h2>MIDI Output</h2>
-    <div class="row">
-      <label style="flex:2;">Output Port
-        <select id="midiOutSelect"><option value="">Scanning...</option></select>
-      </label>
-      <label>Channel
-        <input type="number" id="midiChannel" min="1" max="16" value="1" />
-      </label>
-    </div>
-    <button id="rescanBtn" class="secondary" style="width:100%;">Rescan Ports</button>
+    <div style="font-size:0.78rem; color:var(--muted); margin-bottom:6px;">MIDI &amp; SENSOR LOG</div>
+    <div id="logBox" class="log"></div>
   </div>
 
-  <!-- Single Tap Trigger & Calibration -->
-  <div class="card">
-    <h2>Single Tap Trigger</h2>
-    <div class="row">
-      <label>CC #
-        <input type="number" id="tapCc" min="0" max="127" value="39" />
-      </label>
-      <label>Mode
-        <select id="tapMode">
-          <option value="momentary">Momentary (127 → 0)</option>
-          <option value="toggle">Toggle (127 / 0)</option>
-          <option value="pulse" selected>Trigger Pulse (127)</option>
-        </select>
-      </label>
-      <label>Cooldown (ms)
-        <input type="number" id="tapCooldown" min="50" max="2000" value="250" />
-      </label>
-    </div>
-    <div class="row">
-      <label>Wave Filter
-        <select id="waveFilter">
-          <option value="on" selected>On (Reject Waves)</option>
-          <option value="off">Off (Allow Sweeps)</option>
-        </select>
-      </label>
-      <label>Max Spike Width (ms)
-        <input type="number" id="maxSpikeMs" min="40" max="400" value="120" />
-      </label>
-    </div>
-    <div class="row">
-      <label>Sensitivity Threshold: <span id="threshVal">12</span> m/s²
-        <input type="range" id="tapThreshold" min="2" max="35" step="0.5" value="12" />
-      </label>
-    </div>
-    <div class="row">
-      <button id="calibrateBtn" class="calibrate" style="flex:1;">Calibrate Tap (5s)</button>
-      <button id="testTapBtn" class="secondary">Test Tap</button>
-    </div>
-    <div id="calBox" class="cal-box"></div>
-    <div class="meter-bg"><div id="tapMeter" class="meter-fill"></div></div>
+  <div id="blackout">
+    <button id="wakeBtn">Hold 1.2s or Double-Tap to Wake</button>
   </div>
 
-  <!-- Double Tap Trigger -->
-  <div class="card">
-    <h2>Double Tap Trigger</h2>
-    <div class="row">
-      <label>Enable
-        <select id="dblEnabled">
-          <option value="on" selected>On</option>
-          <option value="off">Off</option>
-        </select>
-      </label>
-      <label>CC #
-        <input type="number" id="dblCc" min="0" max="127" value="40" />
-      </label>
-      <label>Mode
-        <select id="dblMode">
-          <option value="momentary">Momentary (127 → 0)</option>
-          <option value="toggle">Toggle (127 / 0)</option>
-          <option value="pulse" selected>Trigger Pulse (127)</option>
-        </select>
-      </label>
-    </div>
-    <div class="row">
-      <label>Window (ms)
-        <input type="number" id="dblWindow" min="150" max="1200" value="450" />
-      </label>
-      <button id="testDblBtn" class="secondary" style="margin-top:14px;">Test Double</button>
-    </div>
-  </div>
-
-  <!-- Continuous Tilt (Beta / Front-Back) -->
-  <div class="card">
-    <h2>Tilt Control (Front / Back)</h2>
-    <div class="row">
-      <label>Enable
-        <select id="tiltEnabled">
-          <option value="off" selected>Off</option>
-          <option value="on">On</option>
-        </select>
-      </label>
-      <label>CC #
-        <input type="number" id="tiltCc" min="0" max="127" value="1" />
-      </label>
-      <label>Min / Max Val
-        <div style="display:flex; gap:4px;">
-          <input type="number" id="tiltMin" min="0" max="127" value="0" />
-          <input type="number" id="tiltMax" min="0" max="127" value="127" />
-        </div>
-      </label>
-    </div>
-    <div class="meter-bg"><div id="tiltMeter" class="meter-fill" style="background:var(--accent);"></div></div>
-  </div>
-
-  <!-- Event Log -->
-  <div class="card">
-    <h2>Outgoing MIDI &amp; Sensor Log</h2>
-    <div id="log" class="log">Ready. Tap "Start Sensors" or "Calibrate Tap" to begin.</div>
-  </div>
-
-  <!-- OLED Blackout Overlay -->
-  <div id="blackoutOverlay">
-    <div id="unlockBtn">Hold 1.2s or Double-Tap to Wake</div>
-  </div>
-
-  <script>
-    const STORAGE_KEY = 'motion_midi_presets_v3';
-    const ACTIVE_KEY = 'motion_midi_active_v3';
-
-    let midiAccess = null;
-    let selectedOutput = null;
-    let sensorsRunning = false;
-    let lastHitTime = 0;
-    let pendingSingleTapTimer = null;
-    let tapToggleState = false;
-    let dblToggleState = false;
-    let lastTiltVal = -1;
-
-    // Impulse / wave tracking
-    let prevMag = 0;
-    let highBandStartTime = 0;
-    let candidateHit = null;
-
-    // Sensor health & blackout tracking
-    let lastMotionEventTime = 0;
-    let watchdogTimer = null;
-    let sensorStalled = false;
-    let blackoutActive = false;
-    let blackoutStartTime = 0;
-    let blackoutMotionCount = 0;
-    let blackoutMidiCount = 0;
-    let blackoutStallCount = 0;
-    let wakeLock = null;
-
-    // Calibration state
-    let isCalibrating = false;
-    let calSamples = [];
-    let calTimer = null;
+  <script type="module">
+    import { engine } from './js/engine.js';
 
     const el = (id) => document.getElementById(id);
-    const logBox = el('log');
-
-    function log(msg) {
-      const time = new Date().toLocaleTimeString([], { hour12: false, minute: '2-digit', second: '2-digit' });
-      logBox.innerHTML = `[${time}] ${msg}<br>` + logBox.innerHTML.slice(0, 2200);
-    }
-
-    // --- Preset & State Persistence ---
-    const configFields = [
-      'midiChannel', 'tapCc', 'tapMode', 'tapCooldown', 'tapThreshold',
-      'waveFilter', 'maxSpikeMs',
-      'dblEnabled', 'dblCc', 'dblMode', 'dblWindow',
-      'tiltEnabled', 'tiltCc', 'tiltMin', 'tiltMax'
-    ];
-
-    function getCurrentConfig() {
-      const cfg = {};
-      configFields.forEach(id => cfg[id] = el(id).value);
-      return cfg;
-    }
-
-    function saveActiveState() {
-      localStorage.setItem(ACTIVE_KEY, JSON.stringify(getCurrentConfig()));
-    }
-
-    function applyConfig(cfg) {
-      if (!cfg) return;
-      configFields.forEach(id => {
-        if (cfg[id] !== undefined) el(id).value = cfg[id];
-      });
-      el('threshVal').textContent = el('tapThreshold').value;
-    }
-
-    function loadPresetsFromStorage() {
-      try {
-        return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {
-          "QC Switches E & F (CC 39/40)": {
-            midiChannel: "1", tapCc: "39", tapMode: "pulse", tapCooldown: "250", tapThreshold: "12",
-            waveFilter: "on", maxSpikeMs: "120",
-            dblEnabled: "on", dblCc: "40", dblMode: "pulse", dblWindow: "450",
-            tiltEnabled: "off", tiltCc: "1", tiltMin: "0", tiltMax: "127"
-          },
-          "QC Switch E + Tuner (CC 39/45)": {
-            midiChannel: "1", tapCc: "39", tapMode: "pulse", tapCooldown: "250", tapThreshold: "12",
-            waveFilter: "on", maxSpikeMs: "120",
-            dblEnabled: "on", dblCc: "45", dblMode: "toggle", dblWindow: "450",
-            tiltEnabled: "off", tiltCc: "1", tiltMin: "0", tiltMax: "127"
-          }
-        };
-      } catch { return {}; }
-    }
-
-    function refreshPresetDropdown(selectedName = '') {
-      const presets = loadPresetsFromStorage();
-      const select = el('presetSelect');
-      select.innerHTML = '';
-      Object.keys(presets).forEach(name => {
-        const opt = document.createElement('option');
-        opt.value = name;
-        opt.textContent = name;
-        if (name === selectedName) opt.selected = true;
-        select.appendChild(opt);
-      });
-    }
-
-    el('savePresetBtn').addEventListener('click', () => {
-      const name = el('presetName').value.trim() || el('presetSelect').value || 'Custom Preset';
-      const presets = loadPresetsFromStorage();
-      presets[name] = getCurrentConfig();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(presets));
-      saveActiveState();
-      el('presetName').value = '';
-      refreshPresetDropdown(name);
-      log(`Saved preset: "${name}"`);
-    });
-
-    el('presetSelect').addEventListener('change', (e) => {
-      const presets = loadPresetsFromStorage();
-      const cfg = presets[e.target.value];
-      if (cfg) {
-        applyConfig(cfg);
-        saveActiveState();
-        log(`Loaded preset: "${e.target.value}"`);
-      }
-    });
-
-    el('deletePresetBtn').addEventListener('click', () => {
-      const name = el('presetSelect').value;
-      const presets = loadPresetsFromStorage();
-      if (presets[name]) {
-        delete presets[name];
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(presets));
-        refreshPresetDropdown();
-        log(`Deleted preset: "${name}"`);
-      }
-    });
-
-    configFields.forEach(id => el(id).addEventListener('change', saveActiveState));
-
-    el('tapThreshold').addEventListener('input', (e) => {
-      el('threshVal').textContent = e.target.value;
-    });
-
-    refreshPresetDropdown();
-    const savedActive = localStorage.getItem(ACTIVE_KEY);
-    if (savedActive) {
-      try { applyConfig(JSON.parse(savedActive)); } catch {}
-    }
-
-    // --- Web MIDI ---
-    function populatePorts() {
-      if (!midiAccess) return;
-      const select = el('midiOutSelect');
-      const prev = select.value;
-      select.innerHTML = '';
-      const outputs = Array.from(midiAccess.outputs.values());
-      if (outputs.length === 0) {
-        select.innerHTML = '<option value="">No MIDI outputs found</option>';
-        selectedOutput = null;
-        return;
-      }
-      outputs.forEach(out => {
-        const opt = document.createElement('option');
-        opt.value = out.id;
-        opt.textContent = out.name;
-        select.appendChild(opt);
-      });
-      if (prev && outputs.some(o => o.id === prev)) select.value = prev;
-      else {
-        const widi = outputs.find(o => o.name.toLowerCase().includes('widi'));
-        if (widi) select.value = widi.id;
-      }
-      selectedOutput = midiAccess.outputs.get(select.value) || outputs[0];
-      log(`MIDI Port: ${selectedOutput ? selectedOutput.name : 'None'}`);
-    }
-
-    el('midiOutSelect').addEventListener('change', (e) => {
-      if (midiAccess) selectedOutput = midiAccess.outputs.get(e.target.value);
-    });
-
-    el('rescanBtn').addEventListener('click', populatePorts);
-
-    async function initMIDI() {
-      if (!navigator.requestMIDIAccess) {
-        log('Web MIDI not supported in this browser.');
-        return;
-      }
-      try {
-        midiAccess = await navigator.requestMIDIAccess({ sysex: false });
-        midiAccess.onstatechange = populatePorts;
-        populatePorts();
-      } catch (err) {
-        log('MIDI access error: ' + err.message);
-      }
-    }
-
-    function sendCC(cc, value) {
-      const ch = Math.max(1, Math.min(16, parseInt(el('midiChannel').value, 10) || 1)) - 1;
-      const ccNum = Math.max(0, Math.min(127, parseInt(cc, 10) || 0));
-      const val = Math.max(0, Math.min(127, Math.round(value)));
-      if (selectedOutput) {
-        selectedOutput.send([0xB0 | ch, ccNum, val]);
-      }
-      if (blackoutActive) blackoutMidiCount++;
-      log(`Ch ${ch + 1} | CC #${ccNum} | Val ${val}${selectedOutput ? '' : ' (No port)'}`);
-    }
-
-    function executeAction(cc, mode, isDouble) {
-      if (mode === 'pulse') {
-        sendCC(cc, 127);
-      } else if (mode === 'toggle') {
-        if (isDouble) {
-          dblToggleState = !dblToggleState;
-          sendCC(cc, dblToggleState ? 127 : 0);
-        } else {
-          tapToggleState = !tapToggleState;
-          sendCC(cc, tapToggleState ? 127 : 0);
-        }
-      } else if (mode === 'momentary') {
-        sendCC(cc, 127);
-        setTimeout(() => sendCC(cc, 0), 80);
-      }
-    }
-
-    function registerHit(now) {
-      const dblEnabled = el('dblEnabled').value === 'on';
-      const dblWindow = Math.max(150, Math.min(1200, parseInt(el('dblWindow').value, 10) || 450));
-
-      if (!dblEnabled) {
-        executeAction(el('tapCc').value, el('tapMode').value, false);
-        return;
-      }
-
-      if (pendingSingleTapTimer && (now - lastHitTime) <= dblWindow) {
-        clearTimeout(pendingSingleTapTimer);
-        pendingSingleTapTimer = null;
-        executeAction(el('dblCc').value, el('dblMode').value, true);
-      } else {
-        if (pendingSingleTapTimer) clearTimeout(pendingSingleTapTimer);
-        pendingSingleTapTimer = setTimeout(() => {
-          pendingSingleTapTimer = null;
-          executeAction(el('tapCc').value, el('tapMode').value, false);
-        }, dblWindow);
-      }
-    }
-
-    el('testTapBtn').addEventListener('click', () => executeAction(el('tapCc').value, el('tapMode').value, false));
-    el('testDblBtn').addEventListener('click', () => executeAction(el('dblCc').value, el('dblMode').value, true));
-
-    // --- Calibration Helper ---
-    function finishCalibration() {
-      isCalibrating = false;
-      const btn = el('calibrateBtn');
-      const box = el('calBox');
-      btn.classList.remove('active');
-      btn.textContent = 'Calibrate Tap (5s)';
-
-      if (calSamples.length < 5) {
-        box.innerHTML = 'No sensor samples received. Ensure Motion Sensors are allowed.';
-        return;
-      }
-
-      const sortedMags = calSamples.map(s => s.mag).sort((a, b) => a - b);
-      const noiseFloor = sortedMags[Math.floor(sortedMags.length * 0.65)] || 0.5;
-      const maxPeak = sortedMags[sortedMags.length - 1];
-
-      const minSpike = Math.max(noiseFloor * 2.2, noiseFloor + 1.8);
-      const peaks = [];
-      for (let i = 1; i < calSamples.length - 1; i++) {
-        const prev = calSamples[i - 1].mag;
-        const curr = calSamples[i].mag;
-        const next = calSamples[i + 1].mag;
-        if (curr >= prev && curr >= next && curr >= minSpike) {
-          const t = calSamples[i].t;
-          if (peaks.length === 0 || (t - peaks[peaks.length - 1].t) > 160) {
-            peaks.push({ t, mag: curr });
-          } else if (curr > peaks[peaks.length - 1].mag) {
-            peaks[peaks.length - 1] = { t, mag: curr };
-          }
-        }
-      }
-
-      if (peaks.length === 0) {
-        box.innerHTML = `<strong>No distinct taps detected</strong> (max spike: ${maxPeak.toFixed(1)} m/s²). Try tapping firmer or directly on your pocket/phone.`;
-        return;
-      }
-
-      const weakestTap = Math.min(...peaks.map(p => p.mag));
-      const rawThresh = noiseFloor + (weakestTap - noiseFloor) * 0.45;
-      const suggestedThresh = Math.max(2, Math.min(35, Math.round(rawThresh * 2) / 2));
-
-      el('tapThreshold').value = suggestedThresh;
-      el('threshVal').textContent = suggestedThresh;
-
-      const intervals = [];
-      for (let i = 1; i < peaks.length; i++) {
-        const dt = peaks[i].t - peaks[i - 1].t;
-        if (dt >= 120 && dt <= 1100) intervals.push(dt);
-      }
-
-      let summary = `Detected <strong>${peaks.length} tap(s)</strong> (range ${weakestTap.toFixed(1)}–${maxPeak.toFixed(1)} m/s², noise ${noiseFloor.toFixed(1)} m/s²).<br>`;
-      summary += `Applied Threshold: <strong>${suggestedThresh} m/s²</strong>.`;
-
-      if (intervals.length > 0) {
-        const maxGap = Math.max(...intervals);
-        const suggestedWindow = Math.max(200, Math.min(1200, Math.round((maxGap + 130) / 10) * 10));
-        el('dblWindow').value = suggestedWindow;
-        summary += `<br>Measured double-tap gap: <strong>${Math.round(maxGap)} ms</strong> → Applied Window: <strong>${suggestedWindow} ms</strong>.`;
-      } else {
-        summary += `<br>Tip: Tap twice in a row during calibration to also auto-set the Double-Tap Window.`;
-      }
-
-      box.innerHTML = summary;
-      saveActiveState();
-      log(`Calibrated: Thresh ${suggestedThresh} m/s²${intervals.length ? `, Window ${el('dblWindow').value} ms` : ''}`);
-    }
-
-    el('calibrateBtn').addEventListener('click', async () => {
-      if (isCalibrating) {
-        clearTimeout(calTimer);
-        finishCalibration();
-        return;
-      }
-      const started = await startSensors();
-      if (!started) return;
-
-      calSamples = [];
-      isCalibrating = true;
-      const btn = el('calibrateBtn');
-      const box = el('calBox');
-      btn.classList.add('active');
-      btn.textContent = 'Listening... (Tap Now)';
-      box.style.display = 'block';
-      box.innerHTML = '<strong>Listening for 5 seconds...</strong> Tap your phone once or twice at your normal playing strength (MIDI output paused during test).';
-
-      calTimer = setTimeout(finishCalibration, 5000);
-    });
-
-    // --- Motion, Wave Rejection & Stall Watchdog ---
-    function attachSensorListeners() {
-      window.removeEventListener('devicemotion', handleMotion);
-      window.removeEventListener('deviceorientation', handleOrientation);
-      window.addEventListener('devicemotion', handleMotion);
-      window.addEventListener('deviceorientation', handleOrientation);
-    }
-
-    function startWatchdog() {
-      if (watchdogTimer) clearInterval(watchdogTimer);
-      watchdogTimer = setInterval(() => {
-        if (!sensorsRunning) return;
-        const now = performance.now();
-        const ageMs = now - lastMotionEventTime;
-        if (lastMotionEventTime > 0 && ageMs > 1500) {
-          if (!sensorStalled) {
-            sensorStalled = true;
-            if (blackoutActive) blackoutStallCount++;
-            log(`WARN: Motion sensor stalled (${Math.round(ageMs)} ms without events)${blackoutActive ? ' during blackout' : ''}. Re-attaching...`);
-          }
-          attachSensorListeners();
-        }
-      }, 1500);
-    }
-
-    function handleMotion(e) {
-      const acc = e.acceleration;
-      if (!acc || acc.x === null) return;
-
-      const now = performance.now();
-      lastMotionEventTime = now;
-      if (sensorStalled) {
-        sensorStalled = false;
-        log('Motion sensor stream recovered.');
-      }
-      if (blackoutActive) blackoutMotionCount++;
-
-      const mag = Math.sqrt(acc.x * acc.x + acc.y * acc.y + acc.z * acc.z);
-      const thresh = parseFloat(el('tapThreshold').value) || 12;
-      el('tapMeter').style.width = Math.min(100, (mag / (thresh * 1.5)) * 100) + '%';
-
-      if (isCalibrating) {
-        calSamples.push({ t: now, mag });
-        prevMag = mag;
-        return;
-      }
-
-      const cooldown = Math.max(50, parseInt(el('tapCooldown').value, 10) || 250);
-      const waveFilterOn = el('waveFilter').value === 'on';
-      const maxSpikeMs = Math.max(40, Math.min(400, parseInt(el('maxSpikeMs').value, 10) || 120));
-      const lowBand = thresh * 0.55;
-
-      if (!waveFilterOn) {
-        if (mag >= thresh && (now - lastHitTime) > cooldown) {
-          lastHitTime = now;
-          registerHit(now);
-        }
-        prevMag = mag;
-        return;
-      }
-
-      // Track how long acceleration stays above a moderate sweep band
-      if (mag >= lowBand) {
-        if (highBandStartTime === 0) highBandStartTime = now;
-      } else {
-        highBandStartTime = 0;
-      }
-
-      const jump = mag - prevMag;
-      if (mag >= thresh && jump >= thresh * 0.25 && !candidateHit && (now - lastHitTime) > cooldown) {
-        candidateHit = { startT: highBandStartTime || now, hitT: now };
-      }
-
-      if (candidateHit) {
-        const durationMs = now - candidateHit.startT;
-        // If sustained motion exceeds maxSpikeMs, treat it as a wave/sweep and discard
-        if (durationMs > maxSpikeMs) {
-          candidateHit = null;
-        } else if (mag < lowBand || (now - candidateHit.hitT) >= 45) {
-          if (durationMs <= maxSpikeMs && (now - lastHitTime) > cooldown) {
-            lastHitTime = candidateHit.hitT;
-            registerHit(candidateHit.hitT);
-          }
-          candidateHit = null;
-        }
-      }
-
-      prevMag = mag;
-    }
-
-    function handleOrientation(e) {
-      if (el('tiltEnabled').value !== 'on' || e.beta === null) return;
-      const clamped = Math.max(0, Math.min(90, e.beta));
-      const norm = clamped / 90;
-      const minV = parseInt(el('tiltMin').value, 10) || 0;
-      const maxV = parseInt(el('tiltMax').value, 10) || 127;
-      const val = Math.round(minV + norm * (maxV - minV));
-      el('tiltMeter').style.width = (norm * 100) + '%';
-
-      if (Math.abs(val - lastTiltVal) >= 2) {
-        lastTiltVal = val;
-        sendCC(el('tiltCc').value, val);
-      }
-    }
-
-    async function startSensors() {
-      await initMIDI();
-      if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
-        try {
-          const perm = await DeviceMotionEvent.requestPermission();
-          if (perm !== 'granted') { log('Motion permission denied.'); return false; }
-        } catch (err) { log('Permission error: ' + err.message); return false; }
-      }
-      if (!sensorsRunning) {
-        lastMotionEventTime = performance.now();
-        attachSensorListeners();
-        startWatchdog();
-        sensorsRunning = true;
-        el('startBtn').textContent = 'Sensors Active';
-        el('startBtn').style.background = 'var(--success)';
-        log('Motion sensors started.');
-      }
-      return true;
-    }
-
-    el('startBtn').addEventListener('click', startSensors);
-
-    // --- OLED Blackout & Wake Lock ---
-    async function requestScreenWakeLock(reason = '') {
-      if (!('wakeLock' in navigator)) {
-        log('Screen Wake Lock API not supported on this browser.');
-        return false;
-      }
-      try {
-        wakeLock = await navigator.wakeLock.request('screen');
-        wakeLock.addEventListener('release', () => {
-          if (blackoutActive) {
-            log('Wake lock released while in blackout.');
-          }
-        });
-        log(`Screen wake lock active${reason ? ' (' + reason + ')' : ''}.`);
-        return true;
-      } catch (err) {
-        log(`Wake lock failed${reason ? ' (' + reason + ')' : ''}: ${err.message}`);
-        return false;
-      }
-    }
-
-    el('blackoutBtn').addEventListener('click', async () => {
-      blackoutActive = true;
-      blackoutStartTime = performance.now();
-      blackoutMotionCount = 0;
-      blackoutMidiCount = 0;
-      blackoutStallCount = 0;
-      el('blackoutOverlay').style.display = 'flex';
-      await requestScreenWakeLock('blackout start');
-    });
-
-    function exitBlackout() {
-      if (!blackoutActive) return;
-      const durationSec = ((performance.now() - blackoutStartTime) / 1000).toFixed(1);
-      const sinceLastMs = sensorsRunning && lastMotionEventTime > 0
-        ? Math.round(performance.now() - lastMotionEventTime)
-        : null;
-      const liveNow = sensorsRunning && sinceLastMs !== null && sinceLastMs <= 1500;
-
-      blackoutActive = false;
-      el('blackoutOverlay').style.display = 'none';
-      if (wakeLock) {
-        wakeLock.release().catch(() => {});
-        wakeLock = null;
-      }
-      if (sensorsRunning) {
-        attachSensorListeners();
-      }
-
-      const statusText = !sensorsRunning
-        ? 'Sensors OFF'
-        : liveNow
-          ? `Sensors LIVE (last sample ${sinceLastMs} ms ago)`
-          : `Sensors STALLED/IDLE (last sample ${sinceLastMs} ms ago)`;
-
-      log(
-        `Exited blackout (${durationSec}s): ${statusText} | ` +
-        `Samples: ${blackoutMotionCount} | MIDI sent: ${blackoutMidiCount} | Stalls: ${blackoutStallCount}`
-      );
-    }
-
-    document.addEventListener('visibilitychange', async () => {
-      if (document.visibilityState === 'visible') {
-        if (sensorsRunning) {
-          attachSensorListeners();
-        }
-        if (blackoutActive) {
-          await requestScreenWakeLock('visibility restored');
-        }
-      }
-    });
-
     let holdTimer = null;
-    const unlockBtn = el('unlockBtn');
-    unlockBtn.addEventListener('touchstart', () => {
-      holdTimer = setTimeout(exitBlackout, 1200);
-    });
-    unlockBtn.addEventListener('touchend', () => clearTimeout(holdTimer));
-    unlockBtn.addEventListener('dblclick', exitBlackout);
 
-    initMIDI();
+    engine.subscribe((type, snap, payload) => {
+      el('activePresetLabel').textContent = snap.presetName;
+      el('logBox').innerHTML = snap.logs.join('<br>');
+
+      const startBtn = el('startBtn');
+      startBtn.textContent = snap.sensorsRunning ? 'Sensors Active' : 'Start Sensors';
+      startBtn.style.background = snap.sensorsRunning ? 'var(--success)' : 'var(--accent)';
+
+      el('blackout').style.display = snap.blackoutActive ? 'flex' : 'none';
+
+      if (type === 'init' || type === 'ports') {
+        const sel = el('portSelect');
+        sel.innerHTML = '';
+        if (!snap.outputs.length) {
+          sel.innerHTML = '<option value="">No MIDI outputs</option>';
+        } else {
+          snap.outputs.forEach((o) => {
+            const opt = document.createElement('option');
+            opt.value = o.id;
+            opt.textContent = o.name;
+            if (o.id === snap.selectedPortId) opt.selected = true;
+            sel.appendChild(opt);
+          });
+        }
+      }
+
+      if (type === 'meter' && payload && typeof payload.tapMag === 'number') {
+        const thresh = Number(snap.config.tap.threshold) || 12;
+        el('tapMeter').style.width = Math.min(100, (payload.tapMag / (thresh * 1.5)) * 100) + '%';
+      }
+    });
+
+    el('startBtn').addEventListener('click', () => engine.startSensors());
+    el('rescanBtn').addEventListener('click', () => engine.refreshPorts());
+    el('portSelect').addEventListener('change', (e) => engine.selectPort(e.target.value));
+    el('blackoutBtn').addEventListener('click', () => engine.enterBlackout());
+    el('wakeBtn').addEventListener('touchstart', () => { holdTimer = setTimeout(() => engine.exitBlackout(), 1200); });
+    el('wakeBtn').addEventListener('touchend', () => clearTimeout(holdTimer));
+    el('wakeBtn').addEventListener('dblclick', () => engine.exitBlackout());
+
+    engine.initMIDI();
   </script>
 </body>
+
 </html>

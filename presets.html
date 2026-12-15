@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <title>Motion → MIDI | Presets</title>
+    <style>
+        :root {
+            --bg: #0f1115;
+            --card: #181b22;
+            --border: #2a2f3a;
+            --text: #e6e9ef;
+            --muted: #8b93a7;
+            --accent: #4f8cff;
+            --danger: #e05252;
+        }
+
+        * {
+            box-sizing: border-box;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+
+        body {
+            margin: 0;
+            padding: 14px;
+            background: var(--bg);
+            color: var(--text);
+        }
+
+        nav {
+            display: flex;
+            gap: 6px;
+            margin-bottom: 14px;
+            overflow-x: auto;
+        }
+
+        nav a {
+            text-decoration: none;
+            color: var(--muted);
+            background: var(--card);
+            border: 1px solid var(--border);
+            padding: 7px 11px;
+            border-radius: 8px;
+            font-size: 0.82rem;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+
+        nav a.active {
+            color: #fff;
+            background: var(--accent);
+            border-color: var(--accent);
+        }
+
+        .card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 14px;
+            margin-bottom: 12px;
+        }
+
+        .row {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-bottom: 8px;
+        }
+
+        select,
+        input,
+        textarea {
+            background: #101318;
+            color: var(--text);
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            padding: 8px;
+            width: 100%;
+        }
+
+        button {
+            background: var(--accent);
+            color: #fff;
+            border: none;
+            border-radius: 8px;
+            padding: 8px 12px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        button.secondary {
+            background: #262b36;
+            color: var(--text);
+            border: 1px solid var(--border);
+        }
+
+        button.danger {
+            background: var(--danger);
+        }
+    </style>
+</head>
+
+<body>
+    <nav>
+        <a href="./index.html">Live</a>
+        <a href="./gestures.html">Gestures</a>
+        <a href="./calibrate.html">Calibrate</a>
+        <a href="./presets.html" class="active">Presets</a>
+    </nav>
+
+    <div class="card">
+        <div class="row">
+            <select id="presetList" style="flex:2;"></select>
+            <button id="deleteBtn" class="danger">Delete</button>
+        </div>
+        <div class="row" style="margin-bottom:0;">
+            <input type="text" id="newName" placeholder="Save current config as new preset name..." style="flex:2;" />
+            <button id="saveAsBtn" class="secondary">Save As</button>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="row">
+            <button id="exportBtn" class="secondary">Export JSON</button>
+            <button id="importBtn">Import JSON</button>
+        </div>
+        <textarea id="jsonArea" rows="6" placeholder="Exported JSON appears here; paste JSON to import."></textarea>
+    </div>
+
+    <script type="module">
+        import { engine } from './js/engine.js';
+        import { getPresets, getActivePresetName, saveActiveConfig, deletePreset, exportPresetsJSON, importPresetsJSON } from './js/storage.js';
+
+        const el = (id) => document.getElementById(id);
+
+        function renderList() {
+            const presets = getPresets();
+            const active = getActivePresetName();
+            const sel = el('presetList');
+            sel.innerHTML = '';
+            Object.keys(presets).forEach((name) => {
+                const opt = document.createElement('option');
+                opt.value = name;
+                opt.textContent = name;
+                if (name === active) opt.selected = true;
+                sel.appendChild(opt);
+            });
+        }
+
+        el('presetList').addEventListener('change', (e) => {
+            saveActiveConfig(e.target.value, engine.config, false);
+            engine.reloadConfig();
+        });
+
+        el('saveAsBtn').addEventListener('click', () => {
+            const name = el('newName').value.trim();
+            if (!name) return;
+            saveActiveConfig(name, engine.config, true);
+            engine.reloadConfig();
+            el('newName').value = '';
+            renderList();
+        });
+
+        el('deleteBtn').addEventListener('click', () => {
+            deletePreset(el('presetList').value);
+            engine.reloadConfig();
+            renderList();
+        });
+
+        el('exportBtn').addEventListener('click', () => {
+            el('jsonArea').value = exportPresetsJSON();
+        });
+
+        el('importBtn').addEventListener('click', () => {
+            try {
+                const count = importPresetsJSON(el('jsonArea').value);
+                engine.reloadConfig();
+                renderList();
+                el('newName').placeholder = `Imported ${count} preset(s).`;
+            } catch (err) {
+                alert(`Import failed: ${err.message}`);
+            }
+        });
+
+        renderList();
+    </script>
+</body>
+
+</html>
