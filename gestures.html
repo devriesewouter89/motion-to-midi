@@ -70,7 +70,7 @@
       </div>
       <div class="row">
         <label>CC # <input type="number" id="tapCc" min="0" max="127" /></label>
-        <label>Mode <select id="tapMode"><option value="pulse">Pulse</option><option value="toggle">Toggle</option><option value="momentary">Momentary</option></select></label>
+        <label>Mode <select id="tapMode"><option value="pulse">Pulse (127)</option><option value="toggle">Toggle (127/0)</option><option value="momentary">Momentary (127→0)</option></select></label>
       </div>
     </div>
 
@@ -81,6 +81,7 @@
       </div>
       <div class="row">
         <label>CC # <input type="number" id="dblCc" min="0" max="127" /></label>
+        <label>Mode <select id="dblMode"><option value="pulse">Pulse (127)</option><option value="toggle">Toggle (127/0)</option><option value="momentary">Momentary (127→0)</option></select></label>
         <label>Window (ms) <input type="number" id="dblWindow" min="150" max="1200" /></label>
       </div>
     </div>
@@ -92,6 +93,7 @@
       </div>
       <div class="row">
         <label>CC # <input type="number" id="shakeCc" min="0" max="127" /></label>
+        <label>Mode <select id="shakeMode"><option value="pulse">Pulse (127)</option><option value="toggle">Toggle (127/0)</option><option value="momentary">Momentary (127→0)</option></select></label>
         <label>Burst (ms) <input type="number" id="shakeBurst" min="100" max="1500" /></label>
       </div>
     </div>
@@ -103,7 +105,7 @@
       </div>
       <div class="row">
         <label>CC # <input type="number" id="flipCc" min="0" max="127" /></label>
-        <label>Mode <select id="flipMode"><option value="toggle">Toggle</option><option value="pulse">Pulse</option></select></label>
+        <label>Mode <select id="flipMode"><option value="toggle">Toggle (127/0)</option><option value="pulse">Pulse (127)</option><option value="momentary">Momentary (127→0)</option></select></label>
       </div>
     </div>
   </div>
@@ -111,32 +113,32 @@
   <div class="card">
     <div class="gesture-block">
       <div class="card-head">
-        <h2>Front / Back Tilt (Beta)</h2>
+        <h2>Front / Back Tilt (Beta — Scaled)</h2>
         <button type="button" class="toggle-btn" data-gesture="tiltBeta" aria-pressed="false">OFF</button>
       </div>
       <div class="row">
         <label>CC # <input type="number" id="betaCc" min="0" max="127" /></label>
-        <label>Deg Range <input type="text" id="betaDeg" placeholder="0,90" /></label>
+        <label>Angle Start,End <input type="text" id="betaDeg" placeholder="0,90" /></label>
       </div>
       <div class="row">
-        <label>Min Val <input type="number" id="betaMinVal" min="0" max="127" /></label>
-        <label>Max Val <input type="number" id="betaMaxVal" min="0" max="127" /></label>
+        <label>CC Start (Min) <input type="number" id="betaMinVal" min="0" max="127" /></label>
+        <label>CC End (Max) <input type="number" id="betaMaxVal" min="0" max="127" /></label>
         <label>Step <input type="number" id="betaStep" min="1" max="32" /></label>
       </div>
     </div>
 
     <div class="gesture-block">
       <div class="card-head">
-        <h2>Left / Right Tilt (Gamma)</h2>
+        <h2>Left / Right Tilt (Gamma — Scaled)</h2>
         <button type="button" class="toggle-btn" data-gesture="tiltGamma" aria-pressed="false">OFF</button>
       </div>
       <div class="row">
         <label>CC # <input type="number" id="gammaCc" min="0" max="127" /></label>
-        <label>Deg Range <input type="text" id="gammaDeg" placeholder="-45,45" /></label>
+        <label>Angle Start,End <input type="text" id="gammaDeg" placeholder="-45,45" /></label>
       </div>
       <div class="row">
-        <label>Min Val <input type="number" id="gammaMinVal" min="0" max="127" /></label>
-        <label>Max Val <input type="number" id="gammaMaxVal" min="0" max="127" /></label>
+        <label>CC Start (Min) <input type="number" id="gammaMinVal" min="0" max="127" /></label>
+        <label>CC End (Max) <input type="number" id="gammaMaxVal" min="0" max="127" /></label>
         <label>Step <input type="number" id="gammaStep" min="1" max="32" /></label>
       </div>
     </div>
@@ -197,13 +199,18 @@
       });
 
       el('tapCc').value = config.tap.cc;
-      el('tapMode').value = config.tap.mode;
+      el('tapMode').value = config.tap.mode || 'pulse';
+
       el('dblCc').value = config.doubleTap.cc;
+      el('dblMode').value = config.doubleTap.mode || 'pulse';
       el('dblWindow').value = config.doubleTap.windowMs;
+
       el('shakeCc').value = config.shake.cc;
+      el('shakeMode').value = config.shake.mode || 'toggle';
       el('shakeBurst').value = config.shake.minBurstMs;
+
       el('flipCc').value = config.flip.cc;
-      el('flipMode').value = config.flip.mode;
+      el('flipMode').value = config.flip.mode || 'toggle';
 
       el('betaCc').value = config.tiltBeta.cc;
       el('betaDeg').value = `${config.tiltBeta.minDeg},${config.tiltBeta.maxDeg}`;
@@ -226,15 +233,21 @@
     el('saveBtn').addEventListener('click', () => {
       const next = JSON.parse(JSON.stringify(engine.config));
       next.midiChannel = Number(el('midiChannel').value) || 1;
+
       next.tap.enabled = gestureEnabled.tap;
       next.tap.cc = Number(el('tapCc').value) || 39;
       next.tap.mode = el('tapMode').value;
+
       next.doubleTap.enabled = gestureEnabled.doubleTap;
       next.doubleTap.cc = Number(el('dblCc').value) || 40;
+      next.doubleTap.mode = el('dblMode').value;
       next.doubleTap.windowMs = Number(el('dblWindow').value) || 450;
+
       next.shake.enabled = gestureEnabled.shake;
       next.shake.cc = Number(el('shakeCc').value) || 20;
+      next.shake.mode = el('shakeMode').value;
       next.shake.minBurstMs = Number(el('shakeBurst').value) || 220;
+
       next.flip.enabled = gestureEnabled.flip;
       next.flip.cc = Number(el('flipCc').value) || 45;
       next.flip.mode = el('flipMode').value;
