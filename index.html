@@ -13,6 +13,7 @@
       --muted: #8b93a7;
       --accent: #4f8cff;
       --accent2: #a855f7;
+      --warn: #f59e0b;
       --danger: #e05252;
       --success: #34c77b;
     }
@@ -26,6 +27,8 @@
     }
     button:active { transform: scale(0.98); }
     button.secondary { background: #262b36; color: var(--text); border: 1px solid var(--border); }
+    button.calibrate { background: #262b36; color: var(--warn); border: 1px solid var(--warn); }
+    button.calibrate.active { background: var(--warn); color: #0f1115; }
     button.danger { background: var(--danger); }
     .card {
       background: var(--card); border: 1px solid var(--border); border-radius: 12px;
@@ -40,10 +43,15 @@
     }
     .meter-bg { width: 100%; height: 8px; background: #101318; border-radius: 4px; overflow: hidden; margin-top: 6px; }
     .meter-fill { height: 100%; width: 0%; background: var(--success); transition: width 0.06s linear; }
+    .cal-box {
+      display: none; margin-top: 10px; padding: 10px; border-radius: 8px;
+      background: #101318; border: 1px solid var(--border); font-size: 0.82rem; line-height: 1.4;
+    }
+    .cal-box strong { color: var(--warn); }
     .log {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem;
       background: #0a0c0f; border: 1px solid var(--border); border-radius: 8px;
-      padding: 8px; height: 95px; overflow-y: auto; color: #a7b4cc;
+      padding: 8px; height: 115px; overflow-y: auto; color: #a7b4cc;
     }
     #blackoutOverlay {
       display: none; position: fixed; inset: 0; background: #000000; z-index: 9999;
@@ -92,7 +100,7 @@
     <button id="rescanBtn" class="secondary" style="width:100%;">Rescan Ports</button>
   </div>
 
-  <!-- Single Tap Trigger -->
+  <!-- Single Tap Trigger & Calibration -->
   <div class="card">
     <h2>Single Tap Trigger</h2>
     <div class="row">
@@ -114,8 +122,12 @@
       <label>Sensitivity Threshold: <span id="threshVal">12</span> m/s²
         <input type="range" id="tapThreshold" min="2" max="35" step="0.5" value="12" />
       </label>
-      <button id="testTapBtn" class="secondary" style="margin-top:14px;">Test Tap</button>
     </div>
+    <div class="row">
+      <button id="calibrateBtn" class="calibrate" style="flex:1;">Calibrate Tap (5s)</button>
+      <button id="testTapBtn" class="secondary">Test Tap</button>
+    </div>
+    <div id="calBox" class="cal-box"></div>
     <div class="meter-bg"><div id="tapMeter" class="meter-fill"></div></div>
   </div>
 
@@ -173,8 +185,8 @@
 
   <!-- Event Log -->
   <div class="card">
-    <h2>Outgoing MIDI Log</h2>
-    <div id="log" class="log">Ready. Tap "Start Sensors" to begin.</div>
+    <h2>Outgoing MIDI &amp; Sensor Log</h2>
+    <div id="log" class="log">Ready. Tap "Start Sensors" or "Calibrate Tap" to begin.</div>
   </div>
 
   <!-- OLED Blackout Overlay -->
@@ -194,14 +206,29 @@
     let tapToggleState = false;
     let dblToggleState = false;
     let lastTiltVal = -1;
+
+    // Sensor health & blackout tracking
+    let lastMotionEventTime = 0;
+    let watchdogTimer = null;
+    let sensorStalled = false;
+    let blackoutActive = false;
+    let blackoutStartTime = 0;
+    let blackoutMotionCount = 0;
+    let blackoutMidiCount = 0;
+    let blackoutStallCount = 0;
     let wakeLock = null;
+
+    // Calibration state
+    let isCalibrating = false;
+    let calSamples = [];
+    let calTimer = null;
 
     const el = (id) => document.getElementById(id);
     const logBox = el('log');
 
     function log(msg) {
       const time = new Date().toLocaleTimeString([], { hour12: false, minute: '2-digit', second: '2-digit' });
-      logBox.innerHTML = `[${time}] ${msg}<br>` + logBox.innerHTML.slice(0, 1500);
+      logBox.innerHTML = `[${time}] ${msg}<br>` + logBox.innerHTML.slice(0, 2200);
     }
 
     // --- Preset & State Persistence ---
@@ -215,6 +242,10 @@
       const cfg = {};
       configFields.forEach(id => cfg[id] = el(id).value);
       return cfg;
+    }
+
+    function saveActiveState() {
+      localStorage.setItem(ACTIVE_KEY, JSON.stringify(getCurrentConfig()));
     }
 
     function applyConfig(cfg) {
@@ -260,7 +291,7 @@
       const presets = loadPresetsFromStorage();
       presets[name] = getCurrentConfig();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(presets));
-      localStorage.setItem(ACTIVE_KEY, JSON.stringify(presets[name]));
+      saveActiveState();
       el('presetName').value = '';
       refreshPresetDropdown(name);
       log(`Saved preset: "${name}"`);
@@ -271,7 +302,7 @@
       const cfg = presets[e.target.value];
       if (cfg) {
         applyConfig(cfg);
-        localStorage.setItem(ACTIVE_KEY, JSON.stringify(cfg));
+        saveActiveState();
         log(`Loaded preset: "${e.target.value}"`);
       }
     });
@@ -287,11 +318,7 @@
       }
     });
 
-    configFields.forEach(id => {
-      el(id).addEventListener('change', () => {
-        localStorage.setItem(ACTIVE_KEY, JSON.stringify(getCurrentConfig()));
-      });
-    });
+    configFields.forEach(id => el(id).addEventListener('change', saveActiveState));
 
     el('tapThreshold').addEventListener('input', (e) => {
       el('threshVal').textContent = e.target.value;
@@ -357,6 +384,7 @@
       if (selectedOutput) {
         selectedOutput.send([0xB0 | ch, ccNum, val]);
       }
+      if (blackoutActive) blackoutMidiCount++;
       log(`Ch ${ch + 1} | CC #${ccNum} | Val ${val}${selectedOutput ? '' : ' (No port)'}`);
     }
 
@@ -387,12 +415,10 @@
       }
 
       if (pendingSingleTapTimer && (now - lastHitTime) <= dblWindow) {
-        // Second tap within window -> Double Tap!
         clearTimeout(pendingSingleTapTimer);
         pendingSingleTapTimer = null;
         executeAction(el('dblCc').value, el('dblMode').value, true);
       } else {
-        // Wait briefly to see if a second tap arrives
         if (pendingSingleTapTimer) clearTimeout(pendingSingleTapTimer);
         pendingSingleTapTimer = setTimeout(() => {
           pendingSingleTapTimer = null;
@@ -404,15 +430,141 @@
     el('testTapBtn').addEventListener('click', () => executeAction(el('tapCc').value, el('tapMode').value, false));
     el('testDblBtn').addEventListener('click', () => executeAction(el('dblCc').value, el('dblMode').value, true));
 
-    // --- Motion & Orientation Sensors ---
+    // --- Calibration Helper ---
+    function finishCalibration() {
+      isCalibrating = false;
+      const btn = el('calibrateBtn');
+      const box = el('calBox');
+      btn.classList.remove('active');
+      btn.textContent = 'Calibrate Tap (5s)';
+
+      if (calSamples.length < 5) {
+        box.innerHTML = 'No sensor samples received. Ensure Motion Sensors are allowed.';
+        return;
+      }
+
+      const sortedMags = calSamples.map(s => s.mag).sort((a, b) => a - b);
+      const noiseFloor = sortedMags[Math.floor(sortedMags.length * 0.65)] || 0.5;
+      const maxPeak = sortedMags[sortedMags.length - 1];
+
+      const minSpike = Math.max(noiseFloor * 2.2, noiseFloor + 1.8);
+      const peaks = [];
+      for (let i = 1; i < calSamples.length - 1; i++) {
+        const prev = calSamples[i - 1].mag;
+        const curr = calSamples[i].mag;
+        const next = calSamples[i + 1].mag;
+        if (curr >= prev && curr >= next && curr >= minSpike) {
+          const t = calSamples[i].t;
+          if (peaks.length === 0 || (t - peaks[peaks.length - 1].t) > 160) {
+            peaks.push({ t, mag: curr });
+          } else if (curr > peaks[peaks.length - 1].mag) {
+            peaks[peaks.length - 1] = { t, mag: curr };
+          }
+        }
+      }
+
+      if (peaks.length === 0) {
+        box.innerHTML = `<strong>No distinct taps detected</strong> (max spike: ${maxPeak.toFixed(1)} m/s²). Try tapping firmer or directly on your pocket/phone.`;
+        return;
+      }
+
+      const weakestTap = Math.min(...peaks.map(p => p.mag));
+      const rawThresh = noiseFloor + (weakestTap - noiseFloor) * 0.45;
+      const suggestedThresh = Math.max(2, Math.min(35, Math.round(rawThresh * 2) / 2));
+
+      el('tapThreshold').value = suggestedThresh;
+      el('threshVal').textContent = suggestedThresh;
+
+      const intervals = [];
+      for (let i = 1; i < peaks.length; i++) {
+        const dt = peaks[i].t - peaks[i - 1].t;
+        if (dt >= 120 && dt <= 1100) intervals.push(dt);
+      }
+
+      let summary = `Detected <strong>${peaks.length} tap(s)</strong> (range ${weakestTap.toFixed(1)}–${maxPeak.toFixed(1)} m/s², noise ${noiseFloor.toFixed(1)} m/s²).<br>`;
+      summary += `Applied Threshold: <strong>${suggestedThresh} m/s²</strong>.`;
+
+      if (intervals.length > 0) {
+        const maxGap = Math.max(...intervals);
+        const suggestedWindow = Math.max(200, Math.min(1200, Math.round((maxGap + 130) / 10) * 10));
+        el('dblWindow').value = suggestedWindow;
+        summary += `<br>Measured double-tap gap: <strong>${Math.round(maxGap)} ms</strong> → Applied Window: <strong>${suggestedWindow} ms</strong>.`;
+      } else {
+        summary += `<br>Tip: Tap twice in a row during calibration to also auto-set the Double-Tap Window.`;
+      }
+
+      box.innerHTML = summary;
+      saveActiveState();
+      log(`Calibrated: Thresh ${suggestedThresh} m/s²${intervals.length ? `, Window ${el('dblWindow').value} ms` : ''}`);
+    }
+
+    el('calibrateBtn').addEventListener('click', async () => {
+      if (isCalibrating) {
+        clearTimeout(calTimer);
+        finishCalibration();
+        return;
+      }
+      const started = await startSensors();
+      if (!started) return;
+
+      calSamples = [];
+      isCalibrating = true;
+      const btn = el('calibrateBtn');
+      const box = el('calBox');
+      btn.classList.add('active');
+      btn.textContent = 'Listening... (Tap Now)';
+      box.style.display = 'block';
+      box.innerHTML = '<strong>Listening for 5 seconds...</strong> Tap your phone once or twice at your normal playing strength (MIDI output paused during test).';
+
+      calTimer = setTimeout(finishCalibration, 5000);
+    });
+
+    // --- Motion, Orientation & Stall Watchdog ---
+    function attachSensorListeners() {
+      window.removeEventListener('devicemotion', handleMotion);
+      window.removeEventListener('deviceorientation', handleOrientation);
+      window.addEventListener('devicemotion', handleMotion);
+      window.addEventListener('deviceorientation', handleOrientation);
+    }
+
+    function startWatchdog() {
+      if (watchdogTimer) clearInterval(watchdogTimer);
+      watchdogTimer = setInterval(() => {
+        if (!sensorsRunning) return;
+        const now = performance.now();
+        const ageMs = now - lastMotionEventTime;
+        if (lastMotionEventTime > 0 && ageMs > 1500) {
+          if (!sensorStalled) {
+            sensorStalled = true;
+            if (blackoutActive) blackoutStallCount++;
+            log(`WARN: Motion sensor stalled (${Math.round(ageMs)} ms without events)${blackoutActive ? ' during blackout' : ''}. Re-attaching...`);
+          }
+          attachSensorListeners();
+        }
+      }, 1500);
+    }
+
     function handleMotion(e) {
       const acc = e.acceleration;
       if (!acc || acc.x === null) return;
+
+      const now = performance.now();
+      lastMotionEventTime = now;
+      if (sensorStalled) {
+        sensorStalled = false;
+        log('Motion sensor stream recovered.');
+      }
+      if (blackoutActive) blackoutMotionCount++;
+
       const mag = Math.sqrt(acc.x * acc.x + acc.y * acc.y + acc.z * acc.z);
       const thresh = parseFloat(el('tapThreshold').value) || 12;
       el('tapMeter').style.width = Math.min(100, (mag / (thresh * 1.5)) * 100) + '%';
 
-      const now = performance.now();
+      if (isCalibrating) {
+        calSamples.push({ t: now, mag });
+        return;
+      }
+
       const cooldown = Math.max(50, parseInt(el('tapCooldown').value, 10) || 250);
       if (mag >= thresh && (now - lastHitTime) > cooldown) {
         lastHitTime = now;
@@ -435,36 +587,99 @@
       }
     }
 
-    el('startBtn').addEventListener('click', async () => {
+    async function startSensors() {
       await initMIDI();
       if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
         try {
           const perm = await DeviceMotionEvent.requestPermission();
-          if (perm !== 'granted') { log('Motion permission denied.'); return; }
-        } catch (err) { log('Permission error: ' + err.message); return; }
+          if (perm !== 'granted') { log('Motion permission denied.'); return false; }
+        } catch (err) { log('Permission error: ' + err.message); return false; }
       }
       if (!sensorsRunning) {
-        window.addEventListener('devicemotion', handleMotion);
-        window.addEventListener('deviceorientation', handleOrientation);
+        lastMotionEventTime = performance.now();
+        attachSensorListeners();
+        startWatchdog();
         sensorsRunning = true;
         el('startBtn').textContent = 'Sensors Active';
         el('startBtn').style.background = 'var(--success)';
         log('Motion sensors started.');
       }
-    });
+      return true;
+    }
+
+    el('startBtn').addEventListener('click', startSensors);
 
     // --- OLED Blackout & Wake Lock ---
-    el('blackoutBtn').addEventListener('click', async () => {
-      el('blackoutOverlay').style.display = 'flex';
-      if ('wakeLock' in navigator) {
-        try { wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+    async function requestScreenWakeLock(reason = '') {
+      if (!('wakeLock' in navigator)) {
+        log('Screen Wake Lock API not supported on this browser.');
+        return false;
       }
+      try {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', () => {
+          if (blackoutActive) {
+            log('Wake lock released while in blackout.');
+          }
+        });
+        log(`Screen wake lock active${reason ? ' (' + reason + ')' : ''}.`);
+        return true;
+      } catch (err) {
+        log(`Wake lock failed${reason ? ' (' + reason + ')' : ''}: ${err.message}`);
+        return false;
+      }
+    }
+
+    el('blackoutBtn').addEventListener('click', async () => {
+      blackoutActive = true;
+      blackoutStartTime = performance.now();
+      blackoutMotionCount = 0;
+      blackoutMidiCount = 0;
+      blackoutStallCount = 0;
+      el('blackoutOverlay').style.display = 'flex';
+      await requestScreenWakeLock('blackout start');
     });
 
     function exitBlackout() {
+      if (!blackoutActive) return;
+      const durationSec = ((performance.now() - blackoutStartTime) / 1000).toFixed(1);
+      const sinceLastMs = sensorsRunning && lastMotionEventTime > 0
+        ? Math.round(performance.now() - lastMotionEventTime)
+        : null;
+      const liveNow = sensorsRunning && sinceLastMs !== null && sinceLastMs <= 1500;
+
+      blackoutActive = false;
       el('blackoutOverlay').style.display = 'none';
-      if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+      if (wakeLock) {
+        wakeLock.release().catch(() => {});
+        wakeLock = null;
+      }
+      if (sensorsRunning) {
+        attachSensorListeners();
+      }
+
+      const statusText = !sensorsRunning
+        ? 'Sensors OFF'
+        : liveNow
+          ? `Sensors LIVE (last sample ${sinceLastMs} ms ago)`
+          : `Sensors STALLED/IDLE (last sample ${sinceLastMs} ms ago)`;
+
+      log(
+        `Exited blackout (${durationSec}s): ${statusText} | ` +
+        `Samples: ${blackoutMotionCount} | MIDI sent: ${blackoutMidiCount} | Stalls: ${blackoutStallCount}`
+      );
     }
+
+    document.addEventListener('visibilitychange', async () => {
+      if (document.visibilityState === 'visible') {
+        if (sensorsRunning) {
+          attachSensorListeners();
+        }
+        if (blackoutActive) {
+          await requestScreenWakeLock('visibility restored');
+        }
+      }
+    });
 
     let holdTimer = null;
     const unlockBtn = el('unlockBtn');
