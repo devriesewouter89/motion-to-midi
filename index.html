@@ -1,915 +1,480 @@
 <!DOCTYPE html>
-<html lang="en" class="dark">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Motion2MIDI // Pocket Controller</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['Inter', 'sans-serif'],
-            mono: ['JetBrains Mono', 'monospace'],
-          },
-          colors: {
-            chassis: '#0c0d10',
-            panel: '#15171e',
-            panelBorder: '#262936',
-            accent: '#f59e0b',
-            accentDim: '#b45309',
-            signal: '#10b981',
-            danger: '#ef4444',
-          }
-        }
-      }
-    }
-  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Motion to MIDI</title>
   <style>
-    /* Custom hardware tactile styling & range sliders */
-    body {
-      background-color: #0c0d10;
-      color: #e2e8f0;
-      overscroll-behavior-y: contain;
-      -webkit-tap-highlight-color: transparent;
+    :root {
+      --bg: #0f1115;
+      --card: #181b22;
+      --border: #2a2f3a;
+      --text: #e6e9ef;
+      --muted: #8b93a7;
+      --accent: #4f8cff;
+      --accent2: #a855f7;
+      --danger: #e05252;
+      --success: #34c77b;
     }
-
-    input[type="range"] {
-      -webkit-appearance: none;
-      appearance: none;
-      background: #1e212b;
-      height: 8px;
-      border-radius: 999px;
-      outline: none;
-      border: 1px solid #2d3142;
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); }
+    header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    h1 { font-size: 1.15rem; margin: 0; }
+    button {
+      background: var(--accent); color: #fff; border: none; border-radius: 8px;
+      padding: 8px 12px; font-size: 0.85rem; font-weight: 600; cursor: pointer;
     }
-
-    input[type="range"]::-webkit-slider-thumb {
-      -webkit-appearance: none;
-      appearance: none;
-      width: 22px;
-      height: 22px;
-      border-radius: 50%;
-      background: #f59e0b;
-      cursor: pointer;
-      border: 2px solid #0c0d10;
-      box-shadow: 0 0 10px rgba(245, 158, 11, 0.4);
+    button:active { transform: scale(0.98); }
+    button.secondary { background: #262b36; color: var(--text); border: 1px solid var(--border); }
+    button.danger { background: var(--danger); }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 14px; margin-bottom: 12px;
     }
-
-    input[type="range"]::-moz-range-thumb {
-      width: 22px;
-      height: 22px;
-      border-radius: 50%;
-      background: #f59e0b;
-      cursor: pointer;
-      border: 2px solid #0c0d10;
+    .card h2 { font-size: 0.9rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 0 0 10px 0; }
+    .row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+    label { font-size: 0.82rem; color: var(--muted); display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 90px; }
+    select, input[type="number"], input[type="text"], input[type="range"] {
+      background: #101318; color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 7px 8px; font-size: 0.88rem; width: 100%;
     }
-
-    /* Hardware LED glow */
-    .led-on {
-      box-shadow: 0 0 10px #10b981, inset 0 0 4px #a7f3d0;
+    .meter-bg { width: 100%; height: 8px; background: #101318; border-radius: 4px; overflow: hidden; margin-top: 6px; }
+    .meter-fill { height: 100%; width: 0%; background: var(--success); transition: width 0.06s linear; }
+    .log {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.78rem;
+      background: #0a0c0f; border: 1px solid var(--border); border-radius: 8px;
+      padding: 8px; height: 95px; overflow-y: auto; color: #a7b4cc;
     }
-    .led-amber {
-      box-shadow: 0 0 12px #f59e0b, inset 0 0 4px #fde68a;
+    #blackoutOverlay {
+      display: none; position: fixed; inset: 0; background: #000000; z-index: 9999;
+      flex-direction: column; justify-content: flex-end; align-items: center; padding-bottom: 40px;
     }
-
-    /* Long press progress ring animation */
-    @keyframes fillBar {
-      from { width: 0%; }
-      to { width: 100%; }
-    }
-    .holding-bar {
-      animation: fillBar 1.2s linear forwards;
+    #unlockBtn {
+      background: #0a0a0a; color: #333; border: 1px solid #1a1a1a; padding: 14px 24px;
+      border-radius: 12px; font-size: 0.85rem; user-select: none; -webkit-user-select: none;
     }
   </style>
 </head>
-<body class="min-h-screen font-sans antialiased selection:bg-amber-500 selection:text-black pb-12">
+<body>
 
-  <!-- =====================================================================
-       OLED POCKET BLACKOUT OVERLAY (Covers entire screen, prevents touches)
-       ===================================================================== -->
-  <div id="blackoutOverlay" class="fixed inset-0 z-50 bg-black hidden flex-col items-center justify-between p-8 select-none touch-none">
-    <div class="w-full flex justify-between items-center opacity-25 text-xs font-mono text-neutral-500">
-      <span>OLED BLACKOUT ACTIVE</span>
-      <span id="blackoutWakeStatus">WAKE LOCK: ON</span>
+  <header>
+    <h1>Motion → MIDI</h1>
+    <div style="display:flex; gap:6px;">
+      <button id="startBtn">Start Sensors</button>
+      <button id="blackoutBtn" class="secondary">Blackout</button>
     </div>
+  </header>
 
-    <!-- Subtle heartbeat indicator so user knows sensors & MIDI are still alive -->
-    <div class="flex flex-col items-center gap-4 text-center">
-      <div id="blackoutPulseDot" class="w-3 h-3 rounded-full bg-neutral-800 transition-colors duration-100"></div>
-      <p class="text-[11px] font-mono text-neutral-700 tracking-widest uppercase">
-        Sensors Running • Touch Guard Engaged
-      </p>
+  <!-- Presets Card -->
+  <div class="card">
+    <h2>Presets</h2>
+    <div class="row">
+      <select id="presetSelect" style="flex:2;"></select>
+      <button id="deletePresetBtn" class="danger" title="Delete selected preset">Del</button>
     </div>
-
-    <!-- Unlock Control: Requires Hold (1.2s) or Double-Tap to prevent pocket exits -->
-    <div class="w-full max-w-xs flex flex-col items-center gap-2">
-      <button id="exitBlackoutBtn"
-        class="relative overflow-hidden w-full py-4 px-6 rounded-2xl border border-neutral-800 bg-neutral-950 text-neutral-500 font-mono text-xs tracking-wider uppercase active:scale-95 transition-transform">
-        <span id="exitProgressBar" class="absolute left-0 top-0 bottom-0 bg-amber-500/20 w-0 pointer-events-none"></span>
-        <span class="relative z-10">Hold 1.2s or Double-Tap to Wake UI</span>
-      </button>
+    <div class="row" style="margin-bottom:0;">
+      <input type="text" id="presetName" placeholder="Preset name (e.g. QC Switches E & F)" style="flex:2;" />
+      <button id="savePresetBtn" class="secondary">Save Preset</button>
     </div>
   </div>
 
-  <!-- =====================================================================
-       MAIN APPLICATION CONTAINER
-       ===================================================================== -->
-  <div class="max-w-lg mx-auto px-4 pt-4 space-y-4">
-
-    <!-- HEADER & POCKET BLACKOUT TRIGGER -->
-    <header class="flex items-center justify-between bg-panel border border-panelBorder rounded-2xl p-4 shadow-lg">
-      <div class="flex items-center gap-3">
-        <div id="masterLed" class="w-3 h-3 rounded-full bg-neutral-700 transition-all duration-150"></div>
-        <div>
-          <h1 class="text-base font-bold tracking-tight text-white flex items-center gap-2">
-            MOTION<span class="text-amber-500">2</span>MIDI
-          </h1>
-          <p id="systemSubtitle" class="text-[11px] font-mono text-slate-400">Standby • Tap Enable Sensors</p>
-        </div>
-      </div>
-
-      <button id="enterBlackoutBtn"
-        class="flex items-center gap-2 bg-neutral-900 hover:bg-neutral-800 active:scale-95 text-amber-400 border border-amber-500/30 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all shadow-md">
-        <!-- Moon / OLED Icon -->
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
-        </svg>
-        <span>Blackout</span>
-      </button>
-    </header>
-
-    <!-- PERMISSION / ENGINE ACTIVATION BANNER -->
-    <div id="activationCard" class="bg-gradient-to-r from-amber-500/15 via-panel to-panel border border-amber-500/40 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-      <div>
-        <h2 class="text-sm font-semibold text-amber-300">Initialize Hardware & MIDI</h2>
-        <p class="text-xs text-slate-400 mt-0.5">Grants motion sensor access, connects Web MIDI, and locks screen awake.</p>
-      </div>
-      <button id="startEngineBtn"
-        class="w-full sm:w-auto shrink-0 bg-amber-500 hover:bg-amber-400 active:scale-95 text-black font-bold text-xs uppercase tracking-wider px-5 py-3 rounded-xl shadow-lg shadow-amber-500/20 transition-all">
-        Enable Engine
-      </button>
+  <!-- MIDI Routing -->
+  <div class="card">
+    <h2>MIDI Output</h2>
+    <div class="row">
+      <label style="flex:2;">Output Port
+        <select id="midiOutSelect"><option value="">Scanning...</option></select>
+      </label>
+      <label>Channel
+        <input type="number" id="midiChannel" min="1" max="16" value="1" />
+      </label>
     </div>
+    <button id="rescanBtn" class="secondary" style="width:100%;">Rescan Ports</button>
+  </div>
 
-    <!-- STATUS / ALERT TOAST BOX (Replaces alert()) -->
-    <div id="statusBanner" class="hidden rounded-xl p-3 text-xs font-mono border"></div>
+  <!-- Single Tap Trigger -->
+  <div class="card">
+    <h2>Single Tap Trigger</h2>
+    <div class="row">
+      <label>CC #
+        <input type="number" id="tapCc" min="0" max="127" value="39" />
+      </label>
+      <label>Mode
+        <select id="tapMode">
+          <option value="momentary">Momentary (127 → 0)</option>
+          <option value="toggle">Toggle (127 / 0)</option>
+          <option value="pulse" selected>Trigger Pulse (127)</option>
+        </select>
+      </label>
+      <label>Cooldown (ms)
+        <input type="number" id="tapCooldown" min="50" max="2000" value="250" />
+      </label>
+    </div>
+    <div class="row">
+      <label>Sensitivity Threshold: <span id="threshVal">12</span> m/s²
+        <input type="range" id="tapThreshold" min="2" max="35" step="0.5" value="12" />
+      </label>
+      <button id="testTapBtn" class="secondary" style="margin-top:14px;">Test Tap</button>
+    </div>
+    <div class="meter-bg"><div id="tapMeter" class="meter-fill"></div></div>
+  </div>
 
-    <!-- =====================================================================
-         1. MIDI ROUTING & MONITOR PANEL
-         ===================================================================== -->
-    <section class="bg-panel border border-panelBorder rounded-2xl p-4 space-y-3 shadow-lg">
-      <div class="flex items-center justify-between">
-        <span class="text-xs font-mono uppercase tracking-wider text-slate-400 font-semibold">01 // MIDI I/O Routing</span>
-        <button id="refreshMidiBtn" class="text-[11px] font-mono text-amber-400 hover:text-amber-300 underline">
-          Rescan Ports
-        </button>
-      </div>
+  <!-- Double Tap Trigger -->
+  <div class="card">
+    <h2>Double Tap Trigger</h2>
+    <div class="row">
+      <label>Enable
+        <select id="dblEnabled">
+          <option value="on" selected>On</option>
+          <option value="off">Off</option>
+        </select>
+      </label>
+      <label>CC #
+        <input type="number" id="dblCc" min="0" max="127" value="40" />
+      </label>
+      <label>Mode
+        <select id="dblMode">
+          <option value="momentary">Momentary (127 → 0)</option>
+          <option value="toggle">Toggle (127 / 0)</option>
+          <option value="pulse" selected>Trigger Pulse (127)</option>
+        </select>
+      </label>
+    </div>
+    <div class="row">
+      <label>Window (ms)
+        <input type="number" id="dblWindow" min="150" max="1200" value="450" />
+      </label>
+      <button id="testDblBtn" class="secondary" style="margin-top:14px;">Test Double</button>
+    </div>
+  </div>
 
-      <div class="grid grid-cols-3 gap-2.5">
-        <!-- MIDI Output Port Selector -->
-        <div class="col-span-2">
-          <label for="midiOutputSelect" class="block text-[11px] font-mono text-slate-400 mb-1">OUTPUT PORT</label>
-          <select id="midiOutputSelect"
-            class="w-full bg-chassis border border-panelBorder rounded-xl px-3 py-2.5 text-xs text-white font-mono focus:outline-none focus:border-amber-500">
-            <option value="">-- No MIDI Port Selected --</option>
-          </select>
+  <!-- Continuous Tilt (Beta / Front-Back) -->
+  <div class="card">
+    <h2>Tilt Control (Front / Back)</h2>
+    <div class="row">
+      <label>Enable
+        <select id="tiltEnabled">
+          <option value="off" selected>Off</option>
+          <option value="on">On</option>
+        </select>
+      </label>
+      <label>CC #
+        <input type="number" id="tiltCc" min="0" max="127" value="1" />
+      </label>
+      <label>Min / Max Val
+        <div style="display:flex; gap:4px;">
+          <input type="number" id="tiltMin" min="0" max="127" value="0" />
+          <input type="number" id="tiltMax" min="0" max="127" value="127" />
         </div>
+      </label>
+    </div>
+    <div class="meter-bg"><div id="tiltMeter" class="meter-fill" style="background:var(--accent);"></div></div>
+  </div>
 
-        <!-- MIDI Channel Selector (1-16) -->
-        <div>
-          <label for="midiChannelSelect" class="block text-[11px] font-mono text-slate-400 mb-1">CHANNEL</label>
-          <select id="midiChannelSelect"
-            class="w-full bg-chassis border border-panelBorder rounded-xl px-3 py-2.5 text-xs text-white font-mono focus:outline-none focus:border-amber-500">
-          </select>
-        </div>
-      </div>
+  <!-- Event Log -->
+  <div class="card">
+    <h2>Outgoing MIDI Log</h2>
+    <div id="log" class="log">Ready. Tap "Start Sensors" to begin.</div>
+  </div>
 
-      <!-- Live MIDI Activity Monitor -->
-      <div class="bg-chassis border border-panelBorder rounded-xl p-2.5 flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2 overflow-hidden">
-          <span id="midiTxLed" class="w-2.5 h-2.5 shrink-0 rounded-full bg-neutral-700 transition-colors duration-75"></span>
-          <span id="midiLogText" class="text-[11px] font-mono text-slate-400 truncate">Waiting for MIDI event...</span>
-        </div>
-        <button id="testMidiBtn"
-          class="shrink-0 bg-neutral-800 hover:bg-neutral-700 active:scale-95 text-[11px] font-mono text-slate-200 px-2.5 py-1 rounded-lg border border-neutral-700">
-          Test Ping
-        </button>
-      </div>
-    </section>
-
-    <!-- =====================================================================
-         2. TAP / IMPACT DETECTOR MODULE
-         ===================================================================== -->
-    <section class="bg-panel border border-panelBorder rounded-2xl p-4 space-y-3.5 shadow-lg">
-      <div class="flex items-center justify-between">
-        <div class="flex items-center gap-2.5">
-          <span class="text-xs font-mono uppercase tracking-wider text-slate-300 font-semibold">02 // Tap & Impact</span>
-          <span id="tapTriggerBadge" class="hidden px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">
-            HIT!
-          </span>
-        </div>
-        <!-- Enable Toggle -->
-        <label class="relative inline-flex items-center cursor-pointer">
-          <input type="checkbox" id="tapEnabled" class="sr-only peer" checked>
-          <div class="w-11 h-6 bg-chassis border border-panelBorder peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-slate-400 peer-checked:after:bg-black after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500"></div>
-        </label>
-      </div>
-
-      <!-- Live Tap Force Meter with Threshold Marker -->
-      <div class="space-y-1">
-        <div class="flex justify-between text-[11px] font-mono text-slate-400">
-          <span>IMPACT FORCE: <strong id="tapForceVal" class="text-white">0.0</strong> m/s²</span>
-          <span>THRESH: <strong id="tapThreshLabel" class="text-amber-400">14.0</strong></span>
-        </div>
-        <div class="relative w-full h-4 bg-chassis rounded-full overflow-hidden border border-panelBorder">
-          <div id="tapForceBar" class="h-full bg-gradient-to-r from-emerald-500 via-amber-400 to-red-500 w-0 transition-all duration-75"></div>
-          <!-- Visual Threshold Needle -->
-          <div id="tapThreshMarker" class="absolute top-0 bottom-0 w-0.5 bg-white shadow-[0_0_6px_#fff]" style="left: 35%;"></div>
-        </div>
-      </div>
-
-      <!-- Tap Controls Grid -->
-      <div class="grid grid-cols-2 gap-3 pt-1">
-        <!-- Mode Selector: CC Pulse vs Note Toggle -->
-        <div>
-          <label class="block text-[11px] font-mono text-slate-400 mb-1">OUTPUT MODE</label>
-          <select id="tapMode" class="w-full bg-chassis border border-panelBorder rounded-xl px-2.5 py-2 text-xs font-mono text-white">
-            <option value="cc_pulse">CC Pulse (127 → 0)</option>
-            <option value="cc_toggle">CC Toggle (127 / 0)</option>
-            <option value="note_pulse">Note Trigger (C3)</option>
-            <option value="note_toggle">Note Toggle (C3)</option>
-          </select>
-        </div>
-
-        <!-- CC Number / Note Number -->
-        <div>
-          <label id="tapParamLabel" class="block text-[11px] font-mono text-slate-400 mb-1">CC NUMBER (0-127)</label>
-          <input type="number" id="tapCcNum" min="0" max="127" value="64"
-            class="w-full bg-chassis border border-panelBorder rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-amber-500" />
-        </div>
-      </div>
-
-      <!-- Sensitivity Threshold & Cooldown Sliders -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-        <div>
-          <div class="flex justify-between text-[11px] font-mono text-slate-400 mb-1.5">
-            <span>SENSITIVITY (G-SPIKE)</span>
-            <span id="tapThreshValText" class="text-amber-400">14.0</span>
-          </div>
-          <input type="range" id="tapThreshold" min="2" max="40" step="0.5" value="14" class="w-full" />
-        </div>
-
-        <div>
-          <div class="flex justify-between text-[11px] font-mono text-slate-400 mb-1.5">
-            <span>COOLDOWN (DEBOUNCE)</span>
-            <span id="tapCooldownText" class="text-amber-400">250 ms</span>
-          </div>
-          <input type="range" id="tapCooldown" min="80" max="1000" step="10" value="250" class="w-full" />
-        </div>
-      </div>
-    </section>
-
-    <!-- =====================================================================
-         3. LEFT / RIGHT TILT (ROLL / GAMMA) MODULE
-         ===================================================================== -->
-    <section class="bg-panel border border-panelBorder rounded-2xl p-4 space-y-3.5 shadow-lg">
-      <div class="flex items-center justify-between">
-        <div class="flex items-center gap-2">
-          <span class="text-xs font-mono uppercase tracking-wider text-slate-300 font-semibold">03 // Left/Right Roll (γ)</span>
-          <span id="rollMidiBadge" class="px-2 py-0.5 rounded bg-chassis border border-panelBorder text-[11px] font-mono text-amber-400">
-            CC 1: 64
-          </span>
-        </div>
-        <label class="relative inline-flex items-center cursor-pointer">
-          <input type="checkbox" id="rollEnabled" class="sr-only peer" checked>
-          <div class="w-11 h-6 bg-chassis border border-panelBorder peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-slate-400 peer-checked:after:bg-black after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500"></div>
-        </label>
-      </div>
-
-      <!-- Live Roll Meter -->
-      <div class="space-y-1">
-        <div class="flex justify-between text-[11px] font-mono text-slate-400">
-          <span>RAW ANGLE: <strong id="rollAngleVal" class="text-white">0°</strong></span>
-          <span>MIDI OUT: <strong id="rollMidiVal" class="text-emerald-400">64</strong></span>
-        </div>
-        <div class="relative w-full h-3.5 bg-chassis rounded-full overflow-hidden border border-panelBorder">
-          <div id="rollBar" class="h-full bg-amber-500 transition-all duration-75" style="width: 50%;"></div>
-        </div>
-      </div>
-
-      <!-- Roll Config: CC #, Min Angle, Max Angle -->
-      <div class="grid grid-cols-3 gap-2.5">
-        <div>
-          <label class="block text-[11px] font-mono text-slate-400 mb-1">CC #</label>
-          <input type="number" id="rollCcNum" min="0" max="127" value="1"
-            class="w-full bg-chassis border border-panelBorder rounded-xl px-2.5 py-2 text-xs font-mono text-white text-center" />
-        </div>
-        <div>
-          <label class="block text-[11px] font-mono text-slate-400 mb-1">MIN DEG (0)</label>
-          <input type="number" id="rollMinDeg" min="-90" max="90" value="-45"
-            class="w-full bg-chassis border border-panelBorder rounded-xl px-2.5 py-2 text-xs font-mono text-white text-center" />
-        </div>
-        <div>
-          <label class="block text-[11px] font-mono text-slate-400 mb-1">MAX DEG (127)</label>
-          <input type="number" id="rollMaxDeg" min="-90" max="90" value="45"
-            class="w-full bg-chassis border border-panelBorder rounded-xl px-2.5 py-2 text-xs font-mono text-white text-center" />
-        </div>
-      </div>
-    </section>
-
-    <!-- =====================================================================
-         4. FORWARD / BACKWARD TILT (PITCH / BETA) MODULE
-         ===================================================================== -->
-    <section class="bg-panel border border-panelBorder rounded-2xl p-4 space-y-3.5 shadow-lg">
-      <div class="flex items-center justify-between">
-        <div class="flex items-center gap-2">
-          <span class="text-xs font-mono uppercase tracking-wider text-slate-300 font-semibold">04 // Front/Back Pitch (β)</span>
-          <span id="pitchMidiBadge" class="px-2 py-0.5 rounded bg-chassis border border-panelBorder text-[11px] font-mono text-amber-400">
-            CC 74: 64
-          </span>
-        </div>
-        <label class="relative inline-flex items-center cursor-pointer">
-          <input type="checkbox" id="pitchEnabled" class="sr-only peer">
-          <div class="w-11 h-6 bg-chassis border border-panelBorder peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-slate-400 peer-checked:after:bg-black after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500"></div>
-        </label>
-      </div>
-
-      <!-- Live Pitch Meter -->
-      <div class="space-y-1">
-        <div class="flex justify-between text-[11px] font-mono text-slate-400">
-          <span>RAW ANGLE: <strong id="pitchAngleVal" class="text-white">0°</strong></span>
-          <span>MIDI OUT: <strong id="pitchMidiVal" class="text-emerald-400">64</strong></span>
-        </div>
-        <div class="relative w-full h-3.5 bg-chassis rounded-full overflow-hidden border border-panelBorder">
-          <div id="pitchBar" class="h-full bg-emerald-500 transition-all duration-75" style="width: 50%;"></div>
-        </div>
-      </div>
-
-      <!-- Pitch Config: CC #, Min Angle, Max Angle -->
-      <div class="grid grid-cols-3 gap-2.5">
-        <div>
-          <label class="block text-[11px] font-mono text-slate-400 mb-1">CC #</label>
-          <input type="number" id="pitchCcNum" min="0" max="127" value="74"
-            class="w-full bg-chassis border border-panelBorder rounded-xl px-2.5 py-2 text-xs font-mono text-white text-center" />
-        </div>
-        <div>
-          <label class="block text-[11px] font-mono text-slate-400 mb-1">MIN DEG (0)</label>
-          <input type="number" id="pitchMinDeg" min="-180" max="180" value="0"
-            class="w-full bg-chassis border border-panelBorder rounded-xl px-2.5 py-2 text-xs font-mono text-white text-center" />
-        </div>
-        <div>
-          <label class="block text-[11px] font-mono text-slate-400 mb-1">MAX DEG (127)</label>
-          <input type="number" id="pitchMaxDeg" min="-180" max="180" value="90"
-            class="w-full bg-chassis border border-panelBorder rounded-xl px-2.5 py-2 text-xs font-mono text-white text-center" />
-        </div>
-      </div>
-    </section>
-
-    <!-- FOOTER / ANDROID ROUTING TIP -->
-    <footer class="text-center text-[11px] text-slate-500 font-mono px-2 pt-2 leading-relaxed">
-      Tip: To route MIDI to another app on the same Android phone, open a virtual MIDI bridge app (e.g., <span class="text-slate-400">MIDI Hub</span> or <span class="text-slate-400">FluidSynth</span>) first, then tap <span class="text-amber-500">Rescan Ports</span>.
-    </footer>
-
+  <!-- OLED Blackout Overlay -->
+  <div id="blackoutOverlay">
+    <div id="unlockBtn">Hold 1.2s or Double-Tap to Wake</div>
   </div>
 
   <script>
-    /**
-     * =========================================================================
-     * MOTION-TO-MIDI STUDIO CONTROLLER ENGINE
-     * Handles Web MIDI I/O, Accelerometer Tap Detection, Gyroscope Tilt Mapping,
-     * and Screen Wake Lock OLED Pocket Blackout Mode.
-     * =========================================================================
-     */
+    const STORAGE_KEY = 'motion_midi_presets_v2';
+    const ACTIVE_KEY = 'motion_midi_active_v2';
 
-    // --- Application State ---
-    const state = {
-      midiAccess: null,
-      selectedOutputId: null,
-      channel: 0, // 0-indexed (0 = Channel 1)
-      sensorsActive: false,
-      wakeLock: null,
+    let midiAccess = null;
+    let selectedOutput = null;
+    let sensorsRunning = false;
+    let lastHitTime = 0;
+    let pendingSingleTapTimer = null;
+    let tapToggleState = false;
+    let dblToggleState = false;
+    let lastTiltVal = -1;
+    let wakeLock = null;
 
-      // Tap / Impact state
-      lastTapTime: 0,
-      tapToggleState: false,
+    const el = (id) => document.getElementById(id);
+    const logBox = el('log');
 
-      // Throttle / deduplication for continuous CC streams
-      lastRollCcSent: -1,
-      lastPitchCcSent: -1,
-      smoothedRoll: 0,
-      smoothedPitch: 0,
-    };
-
-    // --- DOM Element References ---
-    const els = {
-      // Master & Wake Lock
-      startEngineBtn: document.getElementById('startEngineBtn'),
-      activationCard: document.getElementById('activationCard'),
-      statusBanner: document.getElementById('statusBanner'),
-      masterLed: document.getElementById('masterLed'),
-      systemSubtitle: document.getElementById('systemSubtitle'),
-      enterBlackoutBtn: document.getElementById('enterBlackoutBtn'),
-      blackoutOverlay: document.getElementById('blackoutOverlay'),
-      blackoutWakeStatus: document.getElementById('blackoutWakeStatus'),
-      blackoutPulseDot: document.getElementById('blackoutPulseDot'),
-      exitBlackoutBtn: document.getElementById('exitBlackoutBtn'),
-      exitProgressBar: document.getElementById('exitProgressBar'),
-
-      // MIDI I/O
-      midiOutputSelect: document.getElementById('midiOutputSelect'),
-      midiChannelSelect: document.getElementById('midiChannelSelect'),
-      refreshMidiBtn: document.getElementById('refreshMidiBtn'),
-      testMidiBtn: document.getElementById('testMidiBtn'),
-      midiTxLed: document.getElementById('midiTxLed'),
-      midiLogText: document.getElementById('midiLogText'),
-
-      // Tap / Impact
-      tapEnabled: document.getElementById('tapEnabled'),
-      tapForceVal: document.getElementById('tapForceVal'),
-      tapForceBar: document.getElementById('tapForceBar'),
-      tapThreshLabel: document.getElementById('tapThreshLabel'),
-      tapThreshMarker: document.getElementById('tapThreshMarker'),
-      tapTriggerBadge: document.getElementById('tapTriggerBadge'),
-      tapMode: document.getElementById('tapMode'),
-      tapParamLabel: document.getElementById('tapParamLabel'),
-      tapCcNum: document.getElementById('tapCcNum'),
-      tapThreshold: document.getElementById('tapThreshold'),
-      tapThreshValText: document.getElementById('tapThreshValText'),
-      tapCooldown: document.getElementById('tapCooldown'),
-      tapCooldownText: document.getElementById('tapCooldownText'),
-
-      // Roll (Gamma)
-      rollEnabled: document.getElementById('rollEnabled'),
-      rollMidiBadge: document.getElementById('rollMidiBadge'),
-      rollAngleVal: document.getElementById('rollAngleVal'),
-      rollMidiVal: document.getElementById('rollMidiVal'),
-      rollBar: document.getElementById('rollBar'),
-      rollCcNum: document.getElementById('rollCcNum'),
-      rollMinDeg: document.getElementById('rollMinDeg'),
-      rollMaxDeg: document.getElementById('rollMaxDeg'),
-
-      // Pitch (Beta)
-      pitchEnabled: document.getElementById('pitchEnabled'),
-      pitchMidiBadge: document.getElementById('pitchMidiBadge'),
-      pitchAngleVal: document.getElementById('pitchAngleVal'),
-      pitchMidiVal: document.getElementById('pitchMidiVal'),
-      pitchBar: document.getElementById('pitchBar'),
-      pitchCcNum: document.getElementById('pitchCcNum'),
-      pitchMinDeg: document.getElementById('pitchMinDeg'),
-      pitchMaxDeg: document.getElementById('pitchMaxDeg'),
-    };
-
-    // --- Helper: Show Non-Blocking Status Banner ---
-    function showBanner(message, type = 'info') {
-      els.statusBanner.classList.remove('hidden', 'bg-red-500/10', 'border-red-500/40', 'text-red-300', 'bg-emerald-500/10', 'border-emerald-500/40', 'text-emerald-300', 'bg-amber-500/10', 'border-amber-500/40', 'text-amber-300');
-      if (type === 'error') {
-        els.statusBanner.classList.add('bg-red-500/10', 'border-red-500/40', 'text-red-300');
-      } else if (type === 'success') {
-        els.statusBanner.classList.add('bg-emerald-500/10', 'border-emerald-500/40', 'text-emerald-300');
-      } else {
-        els.statusBanner.classList.add('bg-amber-500/10', 'border-amber-500/40', 'text-amber-300');
-      }
-      els.statusBanner.textContent = message;
+    function log(msg) {
+      const time = new Date().toLocaleTimeString([], { hour12: false, minute: '2-digit', second: '2-digit' });
+      logBox.innerHTML = `[${time}] ${msg}<br>` + logBox.innerHTML.slice(0, 1500);
     }
 
-    // --- Populate MIDI Channels 1-16 ---
-    function initChannelSelector() {
-      for (let i = 1; i <= 16; i++) {
-        const opt = document.createElement('option');
-        opt.value = i - 1;
-        opt.textContent = `CH ${i}`;
-        els.midiChannelSelect.appendChild(opt);
-      }
-      els.midiChannelSelect.addEventListener('change', (e) => {
-        state.channel = parseInt(e.target.value, 10);
+    // --- Preset & State Persistence ---
+    const configFields = [
+      'midiChannel', 'tapCc', 'tapMode', 'tapCooldown', 'tapThreshold',
+      'dblEnabled', 'dblCc', 'dblMode', 'dblWindow',
+      'tiltEnabled', 'tiltCc', 'tiltMin', 'tiltMax'
+    ];
+
+    function getCurrentConfig() {
+      const cfg = {};
+      configFields.forEach(id => cfg[id] = el(id).value);
+      return cfg;
+    }
+
+    function applyConfig(cfg) {
+      if (!cfg) return;
+      configFields.forEach(id => {
+        if (cfg[id] !== undefined) el(id).value = cfg[id];
       });
+      el('threshVal').textContent = el('tapThreshold').value;
     }
 
-    // =========================================================================
-    // 1. WEB MIDI ENGINE
-    // =========================================================================
-    async function initWebMIDI() {
-      if (!navigator.requestMIDIAccess) {
-        showBanner('Web MIDI API not supported in this browser. Please use Google Chrome on Android.', 'error');
-        return;
-      }
-
+    function loadPresetsFromStorage() {
       try {
-        state.midiAccess = await navigator.requestMIDIAccess({ sysex: false });
-        populateMidiOutputs();
-
-        // Listen for hot-plugged USB/BLE MIDI devices
-        state.midiAccess.onstatechange = () => {
-          populateMidiOutputs();
+        return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {
+          "QC Switches E & F (CC 39/40)": {
+            midiChannel: "1", tapCc: "39", tapMode: "pulse", tapCooldown: "250", tapThreshold: "12",
+            dblEnabled: "on", dblCc: "40", dblMode: "pulse", dblWindow: "450",
+            tiltEnabled: "off", tiltCc: "1", tiltMin: "0", tiltMax: "127"
+          },
+          "QC Switch E + Tuner (CC 39/45)": {
+            midiChannel: "1", tapCc: "39", tapMode: "pulse", tapCooldown: "250", tapThreshold: "12",
+            dblEnabled: "on", dblCc: "45", dblMode: "toggle", dblWindow: "450",
+            tiltEnabled: "off", tiltCc: "1", tiltMin: "0", tiltMax: "127"
+          }
         };
+      } catch { return {}; }
+    }
+
+    function refreshPresetDropdown(selectedName = '') {
+      const presets = loadPresetsFromStorage();
+      const select = el('presetSelect');
+      select.innerHTML = '';
+      Object.keys(presets).forEach(name => {
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = name;
+        if (name === selectedName) opt.selected = true;
+        select.appendChild(opt);
+      });
+    }
+
+    el('savePresetBtn').addEventListener('click', () => {
+      const name = el('presetName').value.trim() || el('presetSelect').value || 'Custom Preset';
+      const presets = loadPresetsFromStorage();
+      presets[name] = getCurrentConfig();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(presets));
+      localStorage.setItem(ACTIVE_KEY, JSON.stringify(presets[name]));
+      el('presetName').value = '';
+      refreshPresetDropdown(name);
+      log(`Saved preset: "${name}"`);
+    });
+
+    el('presetSelect').addEventListener('change', (e) => {
+      const presets = loadPresetsFromStorage();
+      const cfg = presets[e.target.value];
+      if (cfg) {
+        applyConfig(cfg);
+        localStorage.setItem(ACTIVE_KEY, JSON.stringify(cfg));
+        log(`Loaded preset: "${e.target.value}"`);
+      }
+    });
+
+    el('deletePresetBtn').addEventListener('click', () => {
+      const name = el('presetSelect').value;
+      const presets = loadPresetsFromStorage();
+      if (presets[name]) {
+        delete presets[name];
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(presets));
+        refreshPresetDropdown();
+        log(`Deleted preset: "${name}"`);
+      }
+    });
+
+    configFields.forEach(id => {
+      el(id).addEventListener('change', () => {
+        localStorage.setItem(ACTIVE_KEY, JSON.stringify(getCurrentConfig()));
+      });
+    });
+
+    el('tapThreshold').addEventListener('input', (e) => {
+      el('threshVal').textContent = e.target.value;
+    });
+
+    refreshPresetDropdown();
+    const savedActive = localStorage.getItem(ACTIVE_KEY);
+    if (savedActive) {
+      try { applyConfig(JSON.parse(savedActive)); } catch {}
+    }
+
+    // --- Web MIDI ---
+    function populatePorts() {
+      if (!midiAccess) return;
+      const select = el('midiOutSelect');
+      const prev = select.value;
+      select.innerHTML = '';
+      const outputs = Array.from(midiAccess.outputs.values());
+      if (outputs.length === 0) {
+        select.innerHTML = '<option value="">No MIDI outputs found</option>';
+        selectedOutput = null;
+        return;
+      }
+      outputs.forEach(out => {
+        const opt = document.createElement('option');
+        opt.value = out.id;
+        opt.textContent = out.name;
+        select.appendChild(opt);
+      });
+      if (prev && outputs.some(o => o.id === prev)) select.value = prev;
+      else {
+        const widi = outputs.find(o => o.name.toLowerCase().includes('widi'));
+        if (widi) select.value = widi.id;
+      }
+      selectedOutput = midiAccess.outputs.get(select.value) || outputs[0];
+      log(`MIDI Port: ${selectedOutput ? selectedOutput.name : 'None'}`);
+    }
+
+    el('midiOutSelect').addEventListener('change', (e) => {
+      if (midiAccess) selectedOutput = midiAccess.outputs.get(e.target.value);
+    });
+
+    el('rescanBtn').addEventListener('click', populatePorts);
+
+    async function initMIDI() {
+      if (!navigator.requestMIDIAccess) {
+        log('Web MIDI not supported in this browser.');
+        return;
+      }
+      try {
+        midiAccess = await navigator.requestMIDIAccess({ sysex: false });
+        midiAccess.onstatechange = populatePorts;
+        populatePorts();
       } catch (err) {
-        showBanner(`MIDI Access Denied: ${err.message}. Ensure site is loaded over HTTPS.`, 'error');
+        log('MIDI access error: ' + err.message);
       }
     }
 
-    function populateMidiOutputs() {
-      if (!state.midiAccess) return;
+    function sendCC(cc, value) {
+      const ch = Math.max(1, Math.min(16, parseInt(el('midiChannel').value, 10) || 1)) - 1;
+      const ccNum = Math.max(0, Math.min(127, parseInt(cc, 10) || 0));
+      const val = Math.max(0, Math.min(127, Math.round(value)));
+      if (selectedOutput) {
+        selectedOutput.send([0xB0 | ch, ccNum, val]);
+      }
+      log(`Ch ${ch + 1} | CC #${ccNum} | Val ${val}${selectedOutput ? '' : ' (No port)'}`);
+    }
 
-      const currentSelection = els.midiOutputSelect.value;
-      els.midiOutputSelect.innerHTML = '';
+    function executeAction(cc, mode, isDouble) {
+      if (mode === 'pulse') {
+        sendCC(cc, 127);
+      } else if (mode === 'toggle') {
+        if (isDouble) {
+          dblToggleState = !dblToggleState;
+          sendCC(cc, dblToggleState ? 127 : 0);
+        } else {
+          tapToggleState = !tapToggleState;
+          sendCC(cc, tapToggleState ? 127 : 0);
+        }
+      } else if (mode === 'momentary') {
+        sendCC(cc, 127);
+        setTimeout(() => sendCC(cc, 0), 80);
+      }
+    }
 
-      const outputs = Array.from(state.midiAccess.outputs.values());
+    function registerHit(now) {
+      const dblEnabled = el('dblEnabled').value === 'on';
+      const dblWindow = Math.max(150, Math.min(1200, parseInt(el('dblWindow').value, 10) || 450));
 
-      if (outputs.length === 0) {
-        const opt = document.createElement('option');
-        opt.value = '';
-        opt.textContent = '-- No MIDI Ports Detected --';
-        els.midiOutputSelect.appendChild(opt);
-        state.selectedOutputId = null;
+      if (!dblEnabled) {
+        executeAction(el('tapCc').value, el('tapMode').value, false);
         return;
       }
 
-      outputs.forEach((output) => {
-        const opt = document.createElement('option');
-        opt.value = output.id;
-        opt.textContent = output.name || `MIDI Port (${output.id.slice(0, 6)})`;
-        els.midiOutputSelect.appendChild(opt);
-      });
-
-      // Restore previous selection if still connected, otherwise pick first available port
-      if (outputs.some(o => o.id === currentSelection)) {
-        els.midiOutputSelect.value = currentSelection;
+      if (pendingSingleTapTimer && (now - lastHitTime) <= dblWindow) {
+        // Second tap within window -> Double Tap!
+        clearTimeout(pendingSingleTapTimer);
+        pendingSingleTapTimer = null;
+        executeAction(el('dblCc').value, el('dblMode').value, true);
       } else {
-        els.midiOutputSelect.value = outputs[0].id;
-      }
-      state.selectedOutputId = els.midiOutputSelect.value;
-    }
-
-    els.midiOutputSelect.addEventListener('change', (e) => {
-      state.selectedOutputId = e.target.value;
-    });
-
-    els.refreshMidiBtn.addEventListener('click', () => {
-      if (!state.midiAccess) {
-        initWebMIDI();
-      } else {
-        populateMidiOutputs();
-        showBanner('MIDI ports rescanned.', 'info');
-      }
-    });
-
-    /**
-     * Transmits a MIDI message and flashes visual TX indicators
-     * @param {number[]} bytes - Raw MIDI bytes (e.g. [0xB0, 64, 127])
-     * @param {string} label - Human-readable log description
-     */
-    function sendMidiMessage(bytes, label) {
-      // Visual TX LED & Monitor Update (works even before a port is plugged in so user can calibrate)
-      els.midiLogText.textContent = `CH ${state.channel + 1} • ${label}`;
-      els.midiTxLed.classList.remove('bg-neutral-700');
-      els.midiTxLed.classList.add('bg-emerald-400', 'led-on');
-
-      // Also pulse the subtle OLED dot if in Pocket Blackout mode
-      if (!els.blackoutOverlay.classList.contains('hidden')) {
-        els.blackoutPulseDot.classList.remove('bg-neutral-800');
-        els.blackoutPulseDot.classList.add('bg-amber-500');
-        setTimeout(() => {
-          els.blackoutPulseDot.classList.remove('bg-amber-500');
-          els.blackoutPulseDot.classList.add('bg-neutral-800');
-        }, 90);
-      }
-
-      clearTimeout(els.midiTxLed._timer);
-      els.midiTxLed._timer = setTimeout(() => {
-        els.midiTxLed.classList.remove('bg-emerald-400', 'led-on');
-        els.midiTxLed.classList.add('bg-neutral-700');
-      }, 90);
-
-      // Actual Hardware/Virtual MIDI Output Transmission
-      if (!state.midiAccess || !state.selectedOutputId) return;
-      const output = state.midiAccess.outputs.get(state.selectedOutputId);
-      if (output) {
-        try {
-          output.send(bytes);
-        } catch (err) {
-          console.error('MIDI Send Error:', err);
-        }
+        // Wait briefly to see if a second tap arrives
+        if (pendingSingleTapTimer) clearTimeout(pendingSingleTapTimer);
+        pendingSingleTapTimer = setTimeout(() => {
+          pendingSingleTapTimer = null;
+          executeAction(el('tapCc').value, el('tapMode').value, false);
+        }, dblWindow);
       }
     }
 
-    function sendControlChange(ccNumber, value) {
-      const cc = Math.max(0, Math.min(127, Math.round(ccNumber)));
-      const val = Math.max(0, Math.min(127, Math.round(value)));
-      const statusByte = 0xB0 | (state.channel & 0x0F);
-      sendMidiMessage([statusByte, cc, val], `CC #${cc} → ${val}`);
+    el('testTapBtn').addEventListener('click', () => executeAction(el('tapCc').value, el('tapMode').value, false));
+    el('testDblBtn').addEventListener('click', () => executeAction(el('dblCc').value, el('dblMode').value, true));
+
+    // --- Motion & Orientation Sensors ---
+    function handleMotion(e) {
+      const acc = e.acceleration;
+      if (!acc || acc.x === null) return;
+      const mag = Math.sqrt(acc.x * acc.x + acc.y * acc.y + acc.z * acc.z);
+      const thresh = parseFloat(el('tapThreshold').value) || 12;
+      el('tapMeter').style.width = Math.min(100, (mag / (thresh * 1.5)) * 100) + '%';
+
+      const now = performance.now();
+      const cooldown = Math.max(50, parseInt(el('tapCooldown').value, 10) || 250);
+      if (mag >= thresh && (now - lastHitTime) > cooldown) {
+        lastHitTime = now;
+        registerHit(now);
+      }
     }
 
-    function sendNoteOn(noteNumber, velocity = 110) {
-      const note = Math.max(0, Math.min(127, Math.round(noteNumber)));
-      const vel = Math.max(1, Math.min(127, Math.round(velocity)));
-      const statusByte = 0x90 | (state.channel & 0x0F);
-      sendMidiMessage([statusByte, note, vel], `NOTE ON #${note} (${vel})`);
+    function handleOrientation(e) {
+      if (el('tiltEnabled').value !== 'on' || e.beta === null) return;
+      const clamped = Math.max(0, Math.min(90, e.beta));
+      const norm = clamped / 90;
+      const minV = parseInt(el('tiltMin').value, 10) || 0;
+      const maxV = parseInt(el('tiltMax').value, 10) || 127;
+      const val = Math.round(minV + norm * (maxV - minV));
+      el('tiltMeter').style.width = (norm * 100) + '%';
+
+      if (Math.abs(val - lastTiltVal) >= 2) {
+        lastTiltVal = val;
+        sendCC(el('tiltCc').value, val);
+      }
     }
 
-    function sendNoteOff(noteNumber) {
-      const note = Math.max(0, Math.min(127, Math.round(noteNumber)));
-      const statusByte = 0x80 | (state.channel & 0x0F);
-      sendMidiMessage([statusByte, note, 0], `NOTE OFF #${note}`);
-    }
-
-    // Test Ping Button
-    els.testMidiBtn.addEventListener('click', () => {
-      const cc = parseInt(els.tapCcNum.value, 10) || 64;
-      sendControlChange(cc, 127);
-      setTimeout(() => sendControlChange(cc, 0), 150);
-    });
-
-    // =========================================================================
-    // 2. MOTION & ORIENTATION SENSOR PROCESSING
-    // =========================================================================
-    async function enableMotionSensors() {
-      // iOS 13+ compatibility check just in case, though primary target is Android Chrome
+    el('startBtn').addEventListener('click', async () => {
+      await initMIDI();
       if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
         try {
           const perm = await DeviceMotionEvent.requestPermission();
-          if (perm !== 'granted') {
-            showBanner('Motion sensor permission denied.', 'error');
-            return false;
-          }
-        } catch (err) {
-          showBanner(`Sensor Permission Error: ${err.message}`, 'error');
-          return false;
-        }
+          if (perm !== 'granted') { log('Motion permission denied.'); return; }
+        } catch (err) { log('Permission error: ' + err.message); return; }
       }
-
-      window.addEventListener('devicemotion', handleDeviceMotion, { passive: true });
-      window.addEventListener('deviceorientation', handleDeviceOrientation, { passive: true });
-      state.sensorsActive = true;
-      return true;
-    }
-
-    /**
-     * Handles accelerometer spikes for Tap / Impact detection.
-     * Uses `event.acceleration` (linear acceleration excluding gravity) for clean tap isolation.
-     */
-    function handleDeviceMotion(event) {
-      const acc = event.acceleration || event.accelerationIncludingGravity;
-      if (!acc) return;
-
-      const x = acc.x || 0;
-      const y = acc.y || 0;
-      const z = acc.z || 0;
-
-      // Euclidean magnitude of acceleration vector
-      let magnitude = Math.sqrt(x * x + y * y + z * z);
-
-      // Fallback if device only exposes accelerationIncludingGravity (~9.8 m/s² at rest)
-      if (!event.acceleration && event.accelerationIncludingGravity) {
-        magnitude = Math.abs(magnitude - 9.81);
-      }
-
-      // Update live meter UI (capped visually at 40 m/s²)
-      const clampedDisplay = Math.min(40, magnitude);
-      els.tapForceVal.textContent = magnitude.toFixed(1);
-      els.tapForceBar.style.width = `${(clampedDisplay / 40) * 100}%`;
-
-      if (!els.tapEnabled.checked) return;
-
-      const threshold = parseFloat(els.tapThreshold.value);
-      const cooldown = parseInt(els.tapCooldown.value, 10);
-      const now = performance.now();
-
-      if (magnitude >= threshold && (now - state.lastTapTime) > cooldown) {
-        state.lastTapTime = now;
-        triggerTapAction();
-      }
-    }
-
-    function triggerTapAction() {
-      const mode = els.tapMode.value;
-      const paramNum = parseInt(els.tapCcNum.value, 10) || 64;
-
-      // Flash HIT badge
-      els.tapTriggerBadge.classList.remove('hidden');
-      clearTimeout(els.tapTriggerBadge._timer);
-      els.tapTriggerBadge._timer = setTimeout(() => {
-        els.tapTriggerBadge.classList.add('hidden');
-      }, 220);
-
-      // Subtle tactile haptic vibration on Android if available
-      if (navigator.vibrate) {
-        navigator.vibrate(25);
-      }
-
-      if (mode === 'cc_pulse') {
-        sendControlChange(paramNum, 127);
-        setTimeout(() => sendControlChange(paramNum, 0), 100);
-      } else if (mode === 'cc_toggle') {
-        state.tapToggleState = !state.tapToggleState;
-        sendControlChange(paramNum, state.tapToggleState ? 127 : 0);
-      } else if (mode === 'note_pulse') {
-        sendNoteOn(paramNum, 115);
-        setTimeout(() => sendNoteOff(paramNum), 140);
-      } else if (mode === 'note_toggle') {
-        state.tapToggleState = !state.tapToggleState;
-        if (state.tapToggleState) {
-          sendNoteOn(paramNum, 115);
-        } else {
-          sendNoteOff(paramNum);
-        }
-      }
-    }
-
-    /**
-     * Maps angle linearly to 0-127 MIDI CC range with clamping
-     */
-    function mapAngleToMidi(angle, minDeg, maxDeg) {
-      if (maxDeg === minDeg) return 64;
-      const normalized = (angle - minDeg) / (maxDeg - minDeg);
-      const clamped = Math.max(0, Math.min(1, normalized));
-      return Math.round(clamped * 127);
-    }
-
-    /**
-     * Handles device orientation (gamma = left/right roll, beta = front/back pitch)
-     */
-    function handleDeviceOrientation(event) {
-      const gamma = event.gamma; // Left/Right tilt (-90 to 90)
-      const beta = event.beta;   // Front/Back tilt (-180 to 180)
-
-      // --- 1. LEFT / RIGHT ROLL (GAMMA) ---
-      if (gamma !== null && gamma !== undefined) {
-        // Low-pass smoothing filter to prevent jittery MIDI flooding
-        state.smoothedRoll = state.smoothedRoll * 0.65 + gamma * 0.35;
-
-        const minRoll = parseFloat(els.rollMinDeg.value) || -45;
-        const maxRoll = parseFloat(els.rollMaxDeg.value) || 45;
-        const rollCc = parseInt(els.rollCcNum.value, 10) || 1;
-        const midiVal = mapAngleToMidi(state.smoothedRoll, minRoll, maxRoll);
-
-        els.rollAngleVal.textContent = `${Math.round(state.smoothedRoll)}°`;
-        els.rollMidiVal.textContent = midiVal;
-        els.rollMidiBadge.textContent = `CC ${rollCc}: ${midiVal}`;
-        els.rollBar.style.width = `${(midiVal / 127) * 100}%`;
-
-        if (els.rollEnabled.checked && midiVal !== state.lastRollCcSent) {
-          state.lastRollCcSent = midiVal;
-          sendControlChange(rollCc, midiVal);
-        }
-      }
-
-      // --- 2. FRONT / BACK PITCH (BETA) ---
-      if (beta !== null && beta !== undefined) {
-        state.smoothedPitch = state.smoothedPitch * 0.65 + beta * 0.35;
-
-        const minPitch = parseFloat(els.pitchMinDeg.value) || 0;
-        const maxPitch = parseFloat(els.pitchMaxDeg.value) || 90;
-        const pitchCc = parseInt(els.pitchCcNum.value, 10) || 74;
-        const midiVal = mapAngleToMidi(state.smoothedPitch, minPitch, maxPitch);
-
-        els.pitchAngleVal.textContent = `${Math.round(state.smoothedPitch)}°`;
-        els.pitchMidiVal.textContent = midiVal;
-        els.pitchMidiBadge.textContent = `CC ${pitchCc}: ${midiVal}`;
-        els.pitchBar.style.width = `${(midiVal / 127) * 100}%`;
-
-        if (els.pitchEnabled.checked && midiVal !== state.lastPitchCcSent) {
-          state.lastPitchCcSent = midiVal;
-          sendControlChange(pitchCc, midiVal);
-        }
-      }
-    }
-
-    // --- UI Slider & Mode Synchronization ---
-    function syncTapUi() {
-      const thresh = parseFloat(els.tapThreshold.value);
-      els.tapThreshLabel.textContent = thresh.toFixed(1);
-      els.tapThreshValText.textContent = thresh.toFixed(1);
-      els.tapThreshMarker.style.left = `${(thresh / 40) * 100}%`;
-
-      els.tapCooldownText.textContent = `${els.tapCooldown.value} ms`;
-
-      const mode = els.tapMode.value;
-      if (mode.startsWith('note')) {
-        els.tapParamLabel.textContent = 'MIDI NOTE # (60 = C3)';
-        if (els.tapCcNum.value === '64') els.tapCcNum.value = '60';
-      } else {
-        els.tapParamLabel.textContent = 'CC NUMBER (0-127)';
-        if (els.tapCcNum.value === '60') els.tapCcNum.value = '64';
-      }
-    }
-
-    els.tapThreshold.addEventListener('input', syncTapUi);
-    els.tapCooldown.addEventListener('input', syncTapUi);
-    els.tapMode.addEventListener('change', syncTapUi);
-
-    // =========================================================================
-    // 3. SCREEN WAKE LOCK & POCKET BLACKOUT MODE
-    // =========================================================================
-    async function requestScreenWakeLock() {
-      if (!('wakeLock' in navigator)) {
-        els.blackoutWakeStatus.textContent = 'WAKE LOCK: UNSUPPORTED';
-        return false;
-      }
-      try {
-        state.wakeLock = await navigator.wakeLock.request('screen');
-        els.blackoutWakeStatus.textContent = 'WAKE LOCK: ACTIVE';
-        state.wakeLock.addEventListener('release', () => {
-          els.blackoutWakeStatus.textContent = 'WAKE LOCK: RELEASED';
-        });
-        return true;
-      } catch (err) {
-        els.blackoutWakeStatus.textContent = 'WAKE LOCK: BLOCKED';
-        return false;
-      }
-    }
-
-    // Re-acquire Wake Lock automatically if user switches tabs and comes back
-    document.addEventListener('visibilitychange', async () => {
-      if (document.visibilityState === 'visible' && state.sensorsActive) {
-        await requestScreenWakeLock();
+      if (!sensorsRunning) {
+        window.addEventListener('devicemotion', handleMotion);
+        window.addEventListener('deviceorientation', handleOrientation);
+        sensorsRunning = true;
+        el('startBtn').textContent = 'Sensors Active';
+        el('startBtn').style.background = 'var(--success)';
+        log('Motion sensors started.');
       }
     });
 
-    async function enterBlackoutMode() {
-      if (!state.sensorsActive) {
-        await activateMasterEngine();
-      } else {
-        await requestScreenWakeLock();
+    // --- OLED Blackout & Wake Lock ---
+    el('blackoutBtn').addEventListener('click', async () => {
+      el('blackoutOverlay').style.display = 'flex';
+      if ('wakeLock' in navigator) {
+        try { wakeLock = await navigator.wakeLock.request('screen'); } catch {}
       }
-      els.blackoutOverlay.classList.remove('hidden');
-      els.blackoutOverlay.classList.add('flex');
+    });
+
+    function exitBlackout() {
+      el('blackoutOverlay').style.display = 'none';
+      if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
     }
 
-    function exitBlackoutMode() {
-      els.blackoutOverlay.classList.add('hidden');
-      els.blackoutOverlay.classList.remove('flex');
-      els.exitProgressBar.classList.remove('holding-bar');
-    }
-
-    els.enterBlackoutBtn.addEventListener('click', enterBlackoutMode);
-
-    // Hold (1.2s) OR Double-Tap Logic to safely exit Pocket Blackout Mode
     let holdTimer = null;
-    let lastTapExitTime = 0;
+    const unlockBtn = el('unlockBtn');
+    unlockBtn.addEventListener('touchstart', () => {
+      holdTimer = setTimeout(exitBlackout, 1200);
+    });
+    unlockBtn.addEventListener('touchend', () => clearTimeout(holdTimer));
+    unlockBtn.addEventListener('dblclick', exitBlackout);
 
-    function startExitHold(e) {
-      e.preventDefault();
-      const now = performance.now();
-
-      // Check for Double-Tap (within 350ms)
-      if (now - lastTapExitTime < 350) {
-        clearTimeout(holdTimer);
-        exitBlackoutMode();
-        return;
-      }
-      lastTapExitTime = now;
-
-      // Start 1.2s Long-Press animation & timer
-      els.exitProgressBar.classList.remove('holding-bar');
-      void els.exitProgressBar.offsetWidth; // Force reflow
-      els.exitProgressBar.classList.add('holding-bar');
-
-      holdTimer = setTimeout(() => {
-        exitBlackoutMode();
-      }, 1200);
-    }
-
-    function cancelExitHold() {
-      clearTimeout(holdTimer);
-      els.exitProgressBar.classList.remove('holding-bar');
-    }
-
-    els.exitBlackoutBtn.addEventListener('touchstart', startExitHold, { passive: false });
-    els.exitBlackoutBtn.addEventListener('mousedown', startExitHold);
-    els.exitBlackoutBtn.addEventListener('touchend', cancelExitHold);
-    els.exitBlackoutBtn.addEventListener('touchcancel', cancelExitHold);
-    els.exitBlackoutBtn.addEventListener('mouseup', cancelExitHold);
-    els.exitBlackoutBtn.addEventListener('mouseleave', cancelExitHold);
-
-    // =========================================================================
-    // 4. MASTER ENGINE INITIALIZATION
-    // =========================================================================
-    async function activateMasterEngine() {
-      await initWebMIDI();
-      const sensorsOk = await enableMotionSensors();
-      const wakeOk = await requestScreenWakeLock();
-
-      if (sensorsOk) {
-        els.activationCard.classList.add('hidden');
-        els.masterLed.classList.remove('bg-neutral-700');
-        els.masterLed.classList.add('bg-emerald-400', 'led-on');
-        els.systemSubtitle.textContent = wakeOk
-          ? 'Live • Sensors + Wake Lock Active'
-          : 'Live • Sensors Active';
-        showBanner('Engine active! Move or tap phone to transmit MIDI.', 'success');
-      }
-    }
-
-    els.startEngineBtn.addEventListener('click', activateMasterEngine);
-
-    // Initialize UI defaults on load
-    initChannelSelector();
-    syncTapUi();
+    initMIDI();
   </script>
 </body>
 </html>
