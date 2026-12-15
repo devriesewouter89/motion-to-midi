@@ -5,7 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
   <title>Motion → MIDI | Gestures</title>
   <style>
-    :root { --bg: #0f1115; --card: #181b22; --border: #2a2f3a; --text: #e6e9ef; --muted: #8b93a7; --accent: #4f8cff; }
+    :root {
+      --bg: #0f1115; --card: #181b22; --border: #2a2f3a; --text: #e6e9ef;
+      --muted: #8b93a7; --accent: #4f8cff; --success: #34c77b;
+    }
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
     body { margin: 0; padding: 14px; background: var(--bg); color: var(--text); }
     nav { display: flex; gap: 6px; margin-bottom: 14px; overflow-x: auto; }
@@ -15,14 +18,23 @@
     }
     nav a.active { color: #fff; background: var(--accent); border-color: var(--accent); }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
-    h2 { font-size: 0.88rem; color: var(--muted); text-transform: uppercase; margin: 0 0 10px 0; }
+    .card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 8px; }
+    h2 { font-size: 0.88rem; color: var(--muted); text-transform: uppercase; margin: 0; }
     .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; align-items: center; }
+    .row:last-child { margin-bottom: 0; }
     label { font-size: 0.8rem; color: var(--muted); display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 85px; }
     input, select { background: #101318; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px; width: 100%; }
     button { background: var(--accent); color: #fff; border: none; border-radius: 8px; padding: 9px 12px; font-weight: 600; cursor: pointer; }
     button.secondary { background: #262b36; color: var(--text); border: 1px solid var(--border); }
-    .tilt-block { background: #12151b; border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
-    .tilt-block:last-child { margin-bottom: 0; }
+    .toggle-btn {
+      min-width: 66px; padding: 6px 12px; border-radius: 999px; font-size: 0.78rem; font-weight: 700;
+      border: 1px solid var(--border); background: #222733; color: var(--muted);
+    }
+    .toggle-btn.is-on {
+      background: rgba(52, 199, 123, 0.16); color: var(--success); border-color: var(--success);
+    }
+    .gesture-block { background: #12151b; border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
+    .gesture-block:last-child { margin-bottom: 0; }
   </style>
 </head>
 <body>
@@ -44,57 +56,85 @@
   </div>
 
   <div class="card">
-    <h2>Global Channel &amp; Single Tap</h2>
-    <div class="row">
-      <label>MIDI Ch <input type="number" id="midiChannel" min="1" max="16" /></label>
-      <label>Tap On <select id="tapEnabled"><option value="1">On</option><option value="0">Off</option></select></label>
-      <label>Tap CC <input type="number" id="tapCc" min="0" max="127" /></label>
-      <label>Mode <select id="tapMode"><option value="pulse">Pulse</option><option value="toggle">Toggle</option><option value="momentary">Momentary</option></select></label>
+    <h2>Global Channel</h2>
+    <div class="row" style="margin-bottom:0;">
+      <label>MIDI Channel (1–16) <input type="number" id="midiChannel" min="1" max="16" /></label>
     </div>
   </div>
 
   <div class="card">
-    <h2>Double Tap &amp; Shake</h2>
-    <div class="row">
-      <label>Dbl On <select id="dblEnabled"><option value="1">On</option><option value="0">Off</option></select></label>
-      <label>Dbl CC <input type="number" id="dblCc" min="0" max="127" /></label>
-      <label>Win (ms) <input type="number" id="dblWindow" min="150" max="1200" /></label>
-    </div>
-    <div class="row">
-      <label>Shake On <select id="shakeEnabled"><option value="1">On</option><option value="0">Off</option></select></label>
-      <label>Shake CC <input type="number" id="shakeCc" min="0" max="127" /></label>
-      <label>Burst (ms) <input type="number" id="shakeBurst" min="100" max="1500" /></label>
-    </div>
-  </div>
-
-  <div class="card">
-    <h2>Flip &amp; Tilt</h2>
-    <div class="row">
-      <label>Flip On <select id="flipEnabled"><option value="1">On</option><option value="0">Off</option></select></label>
-      <label>Flip CC <input type="number" id="flipCc" min="0" max="127" /></label>
-      <label>Flip Mode <select id="flipMode"><option value="toggle">Toggle</option><option value="pulse">Pulse</option></select></label>
-    </div>
-
-    <div class="tilt-block">
+    <div class="gesture-block">
+      <div class="card-head">
+        <h2>Single Tap</h2>
+        <button type="button" class="toggle-btn" data-gesture="tap" aria-pressed="false">OFF</button>
+      </div>
       <div class="row">
-        <label>Front/Back On <select id="betaEnabled"><option value="1">On</option><option value="0">Off</option></select></label>
-        <label>Beta CC <input type="number" id="betaCc" min="0" max="127" /></label>
+        <label>CC # <input type="number" id="tapCc" min="0" max="127" /></label>
+        <label>Mode <select id="tapMode"><option value="pulse">Pulse</option><option value="toggle">Toggle</option><option value="momentary">Momentary</option></select></label>
+      </div>
+    </div>
+
+    <div class="gesture-block">
+      <div class="card-head">
+        <h2>Double Tap</h2>
+        <button type="button" class="toggle-btn" data-gesture="doubleTap" aria-pressed="false">OFF</button>
+      </div>
+      <div class="row">
+        <label>CC # <input type="number" id="dblCc" min="0" max="127" /></label>
+        <label>Window (ms) <input type="number" id="dblWindow" min="150" max="1200" /></label>
+      </div>
+    </div>
+
+    <div class="gesture-block">
+      <div class="card-head">
+        <h2>Shake</h2>
+        <button type="button" class="toggle-btn" data-gesture="shake" aria-pressed="false">OFF</button>
+      </div>
+      <div class="row">
+        <label>CC # <input type="number" id="shakeCc" min="0" max="127" /></label>
+        <label>Burst (ms) <input type="number" id="shakeBurst" min="100" max="1500" /></label>
+      </div>
+    </div>
+
+    <div class="gesture-block">
+      <div class="card-head">
+        <h2>Flip</h2>
+        <button type="button" class="toggle-btn" data-gesture="flip" aria-pressed="false">OFF</button>
+      </div>
+      <div class="row">
+        <label>CC # <input type="number" id="flipCc" min="0" max="127" /></label>
+        <label>Mode <select id="flipMode"><option value="toggle">Toggle</option><option value="pulse">Pulse</option></select></label>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="gesture-block">
+      <div class="card-head">
+        <h2>Front / Back Tilt (Beta)</h2>
+        <button type="button" class="toggle-btn" data-gesture="tiltBeta" aria-pressed="false">OFF</button>
+      </div>
+      <div class="row">
+        <label>CC # <input type="number" id="betaCc" min="0" max="127" /></label>
         <label>Deg Range <input type="text" id="betaDeg" placeholder="0,90" /></label>
       </div>
-      <div class="row" style="margin-bottom:0;">
+      <div class="row">
         <label>Min Val <input type="number" id="betaMinVal" min="0" max="127" /></label>
         <label>Max Val <input type="number" id="betaMaxVal" min="0" max="127" /></label>
         <label>Step <input type="number" id="betaStep" min="1" max="32" /></label>
       </div>
     </div>
 
-    <div class="tilt-block">
+    <div class="gesture-block">
+      <div class="card-head">
+        <h2>Left / Right Tilt (Gamma)</h2>
+        <button type="button" class="toggle-btn" data-gesture="tiltGamma" aria-pressed="false">OFF</button>
+      </div>
       <div class="row">
-        <label>Left/Right On <select id="gammaEnabled"><option value="1">On</option><option value="0">Off</option></select></label>
-        <label>Gamma CC <input type="number" id="gammaCc" min="0" max="127" /></label>
+        <label>CC # <input type="number" id="gammaCc" min="0" max="127" /></label>
         <label>Deg Range <input type="text" id="gammaDeg" placeholder="-45,45" /></label>
       </div>
-      <div class="row" style="margin-bottom:0;">
+      <div class="row">
         <label>Min Val <input type="number" id="gammaMinVal" min="0" max="127" /></label>
         <label>Max Val <input type="number" id="gammaMaxVal" min="0" max="127" /></label>
         <label>Step <input type="number" id="gammaStep" min="1" max="32" /></label>
@@ -107,6 +147,28 @@
     import { saveActiveConfig } from './js/storage.js';
 
     const el = (id) => document.getElementById(id);
+    const gestureEnabled = {
+      tap: true,
+      doubleTap: true,
+      shake: false,
+      flip: false,
+      tiltBeta: false,
+      tiltGamma: false
+    };
+
+    function setToggleUI(btn, enabled) {
+      btn.classList.toggle('is-on', enabled);
+      btn.setAttribute('aria-pressed', String(enabled));
+      btn.textContent = enabled ? 'ON' : 'OFF';
+    }
+
+    document.querySelectorAll('.toggle-btn[data-gesture]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.gesture;
+        gestureEnabled[key] = !gestureEnabled[key];
+        setToggleUI(btn, gestureEnabled[key]);
+      });
+    });
 
     function clampCCVal(v, fallback) {
       const n = Number(v);
@@ -122,27 +184,33 @@
       const { presetName, config } = engine;
       el('presetTitle').textContent = `Editing: ${presetName}`;
       el('midiChannel').value = config.midiChannel;
-      el('tapEnabled').value = config.tap.enabled ? '1' : '0';
+
+      gestureEnabled.tap = Boolean(config.tap.enabled);
+      gestureEnabled.doubleTap = Boolean(config.doubleTap.enabled);
+      gestureEnabled.shake = Boolean(config.shake.enabled);
+      gestureEnabled.flip = Boolean(config.flip.enabled);
+      gestureEnabled.tiltBeta = Boolean(config.tiltBeta.enabled);
+      gestureEnabled.tiltGamma = Boolean(config.tiltGamma.enabled);
+
+      document.querySelectorAll('.toggle-btn[data-gesture]').forEach((btn) => {
+        setToggleUI(btn, Boolean(gestureEnabled[btn.dataset.gesture]));
+      });
+
       el('tapCc').value = config.tap.cc;
       el('tapMode').value = config.tap.mode;
-      el('dblEnabled').value = config.doubleTap.enabled ? '1' : '0';
       el('dblCc').value = config.doubleTap.cc;
       el('dblWindow').value = config.doubleTap.windowMs;
-      el('shakeEnabled').value = config.shake.enabled ? '1' : '0';
       el('shakeCc').value = config.shake.cc;
       el('shakeBurst').value = config.shake.minBurstMs;
-      el('flipEnabled').value = config.flip.enabled ? '1' : '0';
       el('flipCc').value = config.flip.cc;
       el('flipMode').value = config.flip.mode;
 
-      el('betaEnabled').value = config.tiltBeta.enabled ? '1' : '0';
       el('betaCc').value = config.tiltBeta.cc;
       el('betaDeg').value = `${config.tiltBeta.minDeg},${config.tiltBeta.maxDeg}`;
       el('betaMinVal').value = config.tiltBeta.minVal;
       el('betaMaxVal').value = config.tiltBeta.maxVal;
       el('betaStep').value = config.tiltBeta.step;
 
-      el('gammaEnabled').value = config.tiltGamma.enabled ? '1' : '0';
       el('gammaCc').value = config.tiltGamma.cc;
       el('gammaDeg').value = `${config.tiltGamma.minDeg},${config.tiltGamma.maxDeg}`;
       el('gammaMinVal').value = config.tiltGamma.minVal;
@@ -158,21 +226,21 @@
     el('saveBtn').addEventListener('click', () => {
       const next = JSON.parse(JSON.stringify(engine.config));
       next.midiChannel = Number(el('midiChannel').value) || 1;
-      next.tap.enabled = el('tapEnabled').value === '1';
+      next.tap.enabled = gestureEnabled.tap;
       next.tap.cc = Number(el('tapCc').value) || 39;
       next.tap.mode = el('tapMode').value;
-      next.doubleTap.enabled = el('dblEnabled').value === '1';
+      next.doubleTap.enabled = gestureEnabled.doubleTap;
       next.doubleTap.cc = Number(el('dblCc').value) || 40;
       next.doubleTap.windowMs = Number(el('dblWindow').value) || 450;
-      next.shake.enabled = el('shakeEnabled').value === '1';
+      next.shake.enabled = gestureEnabled.shake;
       next.shake.cc = Number(el('shakeCc').value) || 20;
       next.shake.minBurstMs = Number(el('shakeBurst').value) || 220;
-      next.flip.enabled = el('flipEnabled').value === '1';
+      next.flip.enabled = gestureEnabled.flip;
       next.flip.cc = Number(el('flipCc').value) || 45;
       next.flip.mode = el('flipMode').value;
 
       const [bMin, bMax] = parsePair(el('betaDeg').value, 0, 90);
-      next.tiltBeta.enabled = el('betaEnabled').value === '1';
+      next.tiltBeta.enabled = gestureEnabled.tiltBeta;
       next.tiltBeta.cc = Number(el('betaCc').value) || 1;
       next.tiltBeta.minDeg = bMin;
       next.tiltBeta.maxDeg = bMax;
@@ -181,7 +249,7 @@
       next.tiltBeta.step = clampStep(el('betaStep').value, 2);
 
       const [gMin, gMax] = parsePair(el('gammaDeg').value, -45, 45);
-      next.tiltGamma.enabled = el('gammaEnabled').value === '1';
+      next.tiltGamma.enabled = gestureEnabled.tiltGamma;
       next.tiltGamma.cc = Number(el('gammaCc').value) || 2;
       next.tiltGamma.minDeg = gMin;
       next.tiltGamma.maxDeg = gMax;
