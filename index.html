@@ -229,7 +229,8 @@
     el('wakeBtn').addEventListener('touchend', () => clearTimeout(holdTimer));
     el('wakeBtn').addEventListener('dblclick', () => engine.exitBlackout());
 
-    engine.initMIDI();
+    await engine.initMIDI();
+    await engine.resumeIfPreviouslyActive();
   </script>
 </body>
 
