@@ -119,6 +119,17 @@
       </label>
     </div>
     <div class="row">
+      <label>Wave Filter
+        <select id="waveFilter">
+          <option value="on" selected>On (Reject Waves)</option>
+          <option value="off">Off (Allow Sweeps)</option>
+        </select>
+      </label>
+      <label>Max Spike Width (ms)
+        <input type="number" id="maxSpikeMs" min="40" max="400" value="120" />
+      </label>
+    </div>
+    <div class="row">
       <label>Sensitivity Threshold: <span id="threshVal">12</span> m/s²
         <input type="range" id="tapThreshold" min="2" max="35" step="0.5" value="12" />
       </label>
@@ -195,8 +206,8 @@
   </div>
 
   <script>
-    const STORAGE_KEY = 'motion_midi_presets_v2';
-    const ACTIVE_KEY = 'motion_midi_active_v2';
+    const STORAGE_KEY = 'motion_midi_presets_v3';
+    const ACTIVE_KEY = 'motion_midi_active_v3';
 
     let midiAccess = null;
     let selectedOutput = null;
@@ -206,6 +217,11 @@
     let tapToggleState = false;
     let dblToggleState = false;
     let lastTiltVal = -1;
+
+    // Impulse / wave tracking
+    let prevMag = 0;
+    let highBandStartTime = 0;
+    let candidateHit = null;
 
     // Sensor health & blackout tracking
     let lastMotionEventTime = 0;
@@ -234,6 +250,7 @@
     // --- Preset & State Persistence ---
     const configFields = [
       'midiChannel', 'tapCc', 'tapMode', 'tapCooldown', 'tapThreshold',
+      'waveFilter', 'maxSpikeMs',
       'dblEnabled', 'dblCc', 'dblMode', 'dblWindow',
       'tiltEnabled', 'tiltCc', 'tiltMin', 'tiltMax'
     ];
@@ -261,11 +278,13 @@
         return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {
           "QC Switches E & F (CC 39/40)": {
             midiChannel: "1", tapCc: "39", tapMode: "pulse", tapCooldown: "250", tapThreshold: "12",
+            waveFilter: "on", maxSpikeMs: "120",
             dblEnabled: "on", dblCc: "40", dblMode: "pulse", dblWindow: "450",
             tiltEnabled: "off", tiltCc: "1", tiltMin: "0", tiltMax: "127"
           },
           "QC Switch E + Tuner (CC 39/45)": {
             midiChannel: "1", tapCc: "39", tapMode: "pulse", tapCooldown: "250", tapThreshold: "12",
+            waveFilter: "on", maxSpikeMs: "120",
             dblEnabled: "on", dblCc: "45", dblMode: "toggle", dblWindow: "450",
             tiltEnabled: "off", tiltCc: "1", tiltMin: "0", tiltMax: "127"
           }
@@ -519,7 +538,7 @@
       calTimer = setTimeout(finishCalibration, 5000);
     });
 
-    // --- Motion, Orientation & Stall Watchdog ---
+    // --- Motion, Wave Rejection & Stall Watchdog ---
     function attachSensorListeners() {
       window.removeEventListener('devicemotion', handleMotion);
       window.removeEventListener('deviceorientation', handleOrientation);
@@ -562,14 +581,51 @@
 
       if (isCalibrating) {
         calSamples.push({ t: now, mag });
+        prevMag = mag;
         return;
       }
 
       const cooldown = Math.max(50, parseInt(el('tapCooldown').value, 10) || 250);
-      if (mag >= thresh && (now - lastHitTime) > cooldown) {
-        lastHitTime = now;
-        registerHit(now);
+      const waveFilterOn = el('waveFilter').value === 'on';
+      const maxSpikeMs = Math.max(40, Math.min(400, parseInt(el('maxSpikeMs').value, 10) || 120));
+      const lowBand = thresh * 0.55;
+
+      if (!waveFilterOn) {
+        if (mag >= thresh && (now - lastHitTime) > cooldown) {
+          lastHitTime = now;
+          registerHit(now);
+        }
+        prevMag = mag;
+        return;
       }
+
+      // Track how long acceleration stays above a moderate sweep band
+      if (mag >= lowBand) {
+        if (highBandStartTime === 0) highBandStartTime = now;
+      } else {
+        highBandStartTime = 0;
+      }
+
+      const jump = mag - prevMag;
+      if (mag >= thresh && jump >= thresh * 0.25 && !candidateHit && (now - lastHitTime) > cooldown) {
+        candidateHit = { startT: highBandStartTime || now, hitT: now };
+      }
+
+      if (candidateHit) {
+        const durationMs = now - candidateHit.startT;
+        // If sustained motion exceeds maxSpikeMs, treat it as a wave/sweep and discard
+        if (durationMs > maxSpikeMs) {
+          candidateHit = null;
+        } else if (mag < lowBand || (now - candidateHit.hitT) >= 45) {
+          if (durationMs <= maxSpikeMs && (now - lastHitTime) > cooldown) {
+            lastHitTime = candidateHit.hitT;
+            registerHit(candidateHit.hitT);
+          }
+          candidateHit = null;
+        }
+      }
+
+      prevMag = mag;
     }
 
     function handleOrientation(e) {
