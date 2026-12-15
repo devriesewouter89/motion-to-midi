@@ -20,19 +20,19 @@ class MotionMidiEngine {
         this.highBandStart = 0;
         this.candidateTap = null;
         this.lastHitTime = 0;
+        this.lastTapHitTime = 0;
         this.pendingSingleTimer = null;
 
-        this.shakeStartTime = 0;
-        this.shakeTriggered = false;
+        this.shakeHits = [];
         this.lastShakeTime = 0;
 
-        this.isUpsideDown = null;
+        this.isUpsideDown = false;
         this.lastFlipTime = 0;
 
         this.lastBetaVal = -1;
         this.lastGammaVal = -1;
 
-        this.toggleStates = {}; // key -> boolean
+        this.toggleStates = {};
 
         this.blackoutActive = false;
         this.blackoutStart = 0;
@@ -230,31 +230,32 @@ class MotionMidiEngine {
             return;
         }
 
-        // 1. Shake detection (sustained high motion burst)
+        // 1. Shake detection (rolling peak window over ~550ms)
         const sh = this.config.shake;
         if (sh && sh.enabled) {
-            const shThresh = Number(sh.threshold) || 22;
-            const minBurst = Number(sh.minBurstMs) || 220;
+            const shThresh = Number(sh.threshold) || 14;
             const shCooldown = Number(sh.cooldownMs) || 600;
+            const rollWindow = Math.max(250, Number(sh.minBurstMs) || 550);
             if (mag >= shThresh) {
-                if (!this.shakeStartTime) this.shakeStartTime = now;
-                if (!this.shakeTriggered && (now - this.shakeStartTime) >= minBurst && (now - this.lastShakeTime) > shCooldown) {
-                    this.shakeTriggered = true;
-                    this.lastShakeTime = now;
-                    this.triggerGesture('shake', sh);
+                const lastPeak = this.shakeHits[this.shakeHits.length - 1] || 0;
+                if (now - lastPeak > 70) {
+                    this.shakeHits.push(now);
                 }
-            } else {
-                this.shakeStartTime = 0;
-                this.shakeTriggered = false;
+            }
+            this.shakeHits = this.shakeHits.filter((t) => (now - t) <= rollWindow);
+            if (this.shakeHits.length >= 3 && (now - this.lastShakeTime) > shCooldown) {
+                this.shakeHits = [];
+                this.lastShakeTime = now;
+                this.triggerGesture('shake', sh);
             }
         }
 
-        // 2. Single & Double Tap detection (with optional impulse width wave filter)
+        // 2. Single & Double Tap detection
         const tap = this.config.tap;
         const dbl = this.config.doubleTap;
         if (tap && tap.enabled) {
             const thresh = Number(tap.threshold) || 12;
-            const cooldown = Number(tap.cooldownMs) || 250;
+            const cooldown = Math.max(60, Number(tap.cooldownMs) || 140);
             const lowBand = thresh * 0.55;
 
             if (mag >= lowBand) {
@@ -269,9 +270,9 @@ class MotionMidiEngine {
                     this._routeTapHit(now, tap, dbl);
                 }
             } else {
-                const maxSpike = Number(tap.maxSpikeMs) || 120;
+                const maxSpike = Number(tap.maxSpikeMs) || 140;
                 const jump = mag - this.prevMag;
-                if (mag >= thresh && jump >= thresh * 0.25 && !this.candidateTap && (now - this.lastHitTime) > cooldown) {
+                if (mag >= thresh && jump >= thresh * 0.2 && !this.candidateTap && (now - this.lastHitTime) > cooldown) {
                     this.candidateTap = { startT: this.highBandStart || now, hitT: now };
                 }
                 if (this.candidateTap) {
@@ -292,23 +293,26 @@ class MotionMidiEngine {
         this.prevMag = mag;
     }
 
-    _routeTapHit(now, tap, dbl) {
+    _routeTapHit(hitTime, tap, dbl) {
         const dblActive = dbl && dbl.enabled;
-        const winMs = Math.max(150, Math.min(1200, Number(dbl && dbl.windowMs) || 450));
+        const winMs = Math.max(180, Math.min(1200, Number(dbl && dbl.windowMs) || 450));
 
         if (!dblActive) {
             this.triggerGesture('tap', tap);
             return;
         }
 
-        if (this.pendingSingleTimer && (now - this.lastHitTime) <= winMs) {
+        if (this.pendingSingleTimer && this.lastTapHitTime > 0 && (hitTime - this.lastTapHitTime) <= winMs) {
             clearTimeout(this.pendingSingleTimer);
             this.pendingSingleTimer = null;
+            this.lastTapHitTime = 0;
             this.triggerGesture('doubleTap', dbl);
         } else {
             if (this.pendingSingleTimer) clearTimeout(this.pendingSingleTimer);
+            this.lastTapHitTime = hitTime;
             this.pendingSingleTimer = setTimeout(() => {
                 this.pendingSingleTimer = null;
+                this.lastTapHitTime = 0;
                 this.triggerGesture('tap', tap);
             }, winMs);
         }
@@ -318,18 +322,20 @@ class MotionMidiEngine {
         if (this.calibrating) return;
         const now = performance.now();
 
-        // 3. Flip detection (beta near +/-180 indicates upside down)
+        // 3. Flip detection (triggers on state transition past ~110 deg beta or gamma)
         const fl = this.config.flip;
-        if (fl && fl.enabled && e.beta !== null) {
-            const upsideDown = Math.abs(e.beta) > 135;
-            if (this.isUpsideDown !== null && upsideDown !== this.isUpsideDown) {
-                const cd = Number(fl.cooldownMs) || 800;
+        if (fl && fl.enabled) {
+            const beta = e.beta;
+            const gamma = e.gamma;
+            const flipped = (beta !== null && Math.abs(beta) > 110) || (gamma !== null && Math.abs(gamma) > 110);
+            if (flipped !== this.isUpsideDown) {
+                const cd = Number(fl.cooldownMs) || 600;
                 if ((now - this.lastFlipTime) > cd) {
+                    this.isUpsideDown = flipped;
                     this.lastFlipTime = now;
                     this.triggerGesture('flip', fl);
                 }
             }
-            this.isUpsideDown = upsideDown;
         }
 
         // 4. Front/Back Tilt (beta)
