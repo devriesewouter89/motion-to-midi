@@ -120,6 +120,7 @@
       padding: 8px;
       height: 130px;
       overflow-y: auto;
+      white-space: pre-wrap;
       color: #a7b4cc;
     }
 
@@ -168,6 +169,7 @@
         <option value="">Scanning MIDI...</option>
       </select>
       <button id="rescanBtn" class="secondary">Rescan</button>
+      <button id="connectBleBtn" class="secondary">Connect BLE MIDI</button>
     </div>
     <div class="meter-bg">
       <div id="tapMeter" class="meter-fill"></div>
@@ -191,11 +193,14 @@
 
     engine.subscribe((type, snap, payload) => {
       el('activePresetLabel').textContent = snap.presetName;
-      el('logBox').innerHTML = snap.logs.join('<br>');
+      el('logBox').textContent = snap.logs.join('\n');
 
       const startBtn = el('startBtn');
-      startBtn.textContent = snap.sensorsRunning ? 'Sensors Active' : 'Start Sensors';
-      startBtn.style.background = snap.sensorsRunning ? 'var(--success)' : 'var(--accent)';
+      const receivingMotion = snap.motionReceived && !snap.sensorStalled;
+      startBtn.textContent = !snap.sensorsRunning ? 'Start Sensors'
+        : receivingMotion ? 'Sensors Active'
+        : snap.sensorStalled ? 'No Motion Data' : 'Waiting for Motion…';
+      startBtn.style.background = receivingMotion ? 'var(--success)' : 'var(--accent)';
 
       el('blackout').style.display = snap.blackoutActive ? 'flex' : 'none';
 
@@ -208,7 +213,7 @@
           snap.outputs.forEach((o) => {
             const opt = document.createElement('option');
             opt.value = o.id;
-            opt.textContent = o.name;
+            opt.textContent = o.name || 'Unnamed MIDI output';
             if (o.id === snap.selectedPortId) opt.selected = true;
             sel.appendChild(opt);
           });
@@ -222,15 +227,24 @@
     });
 
     el('startBtn').addEventListener('click', () => engine.startSensors());
-    el('rescanBtn').addEventListener('click', () => engine.refreshPorts());
+    el('rescanBtn').addEventListener('click', () => engine.initMIDI());
+    el('connectBleBtn').addEventListener('click', async (e) => {
+      const button = e.currentTarget;
+      button.disabled = true;
+      try {
+        await engine.connectBLEMIDI();
+      } finally {
+        button.disabled = false;
+      }
+    });
     el('portSelect').addEventListener('change', (e) => engine.selectPort(e.target.value));
     el('blackoutBtn').addEventListener('click', () => engine.enterBlackout());
     el('wakeBtn').addEventListener('touchstart', () => { holdTimer = setTimeout(() => engine.exitBlackout(), 1200); });
     el('wakeBtn').addEventListener('touchend', () => clearTimeout(holdTimer));
     el('wakeBtn').addEventListener('dblclick', () => engine.exitBlackout());
 
-    await engine.initMIDI();
     await engine.resumeIfPreviouslyActive();
+    await engine.initMIDI();
   </script>
 </body>
 
