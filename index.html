@@ -207,17 +207,22 @@
       if (type === 'init' || type === 'ports') {
         const sel = el('portSelect');
         sel.innerHTML = '';
-        if (!snap.outputs.length) {
+        if (snap.selectedPortId.startsWith('ble:') && !snap.outputs.some((o) => o.id === snap.selectedPortId)) {
+          const opt = document.createElement('option');
+          opt.textContent = 'BLE MIDI disconnected';
+          opt.disabled = true;
+          opt.selected = true;
+          sel.appendChild(opt);
+        } else if (!snap.outputs.length) {
           sel.innerHTML = '<option value="">No MIDI outputs</option>';
-        } else {
-          snap.outputs.forEach((o) => {
-            const opt = document.createElement('option');
-            opt.value = o.id;
-            opt.textContent = o.name || 'Unnamed MIDI output';
-            if (o.id === snap.selectedPortId) opt.selected = true;
-            sel.appendChild(opt);
-          });
         }
+        snap.outputs.forEach((o) => {
+          const opt = document.createElement('option');
+          opt.value = o.id;
+          opt.textContent = o.name || 'Unnamed MIDI output';
+          if (o.id === snap.selectedPortId) opt.selected = true;
+          sel.appendChild(opt);
+        });
       }
 
       if (type === 'meter' && payload && typeof payload.tapMag === 'number') {

@@ -79,10 +79,15 @@ test('Web MIDI can retry denied access and updates outputs on state changes', as
     assert.deepEqual(engine.getSnapshot().outputs, []);
 });
 
-test('BLE MIDI connects without Web MIDI, writes CC packets in order, and removes disconnected outputs', async () => {
+test('BLE MIDI sends ordered packets and restores the selected receiver after a dropped connection', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const serviceId = '03b80e5a-ede8-4b33-a751-6ce34ec4c700';
     const characteristicId = '7772e5db-3868-4112-a1a9-f2669d106bf3';
     const packets = [];
+    let attempts = 0;
+    let receiverAvailable = true;
+    let pickerCalls = 0;
+    let characteristics = 0;
     let completeFirstWrite;
     const characteristic = {
         properties: { writeWithoutResponse: true },
@@ -96,6 +101,7 @@ test('BLE MIDI connects without Web MIDI, writes CC packets in order, and remove
         id: 'receiver',
         gatt: {
             async connect() {
+                if (++attempts === 2 || !receiverAvailable) throw new Error('Receiver out of range');
                 this.connected = true;
                 return this;
             },
@@ -103,6 +109,7 @@ test('BLE MIDI connects without Web MIDI, writes CC packets in order, and remove
                 assert.equal(id, serviceId);
                 return { getCharacteristic: async (id) => {
                     assert.equal(id, characteristicId);
+                    characteristics++;
                     return characteristic;
                 } };
             }
@@ -110,6 +117,7 @@ test('BLE MIDI connects without Web MIDI, writes CC packets in order, and remove
     });
     navigator.bluetooth = {
         async requestDevice(options) {
+            pickerCalls++;
             assert.deepEqual(options, { filters: [{ services: [serviceId] }] });
             return device;
         }
@@ -133,5 +141,94 @@ test('BLE MIDI connects without Web MIDI, writes CC packets in order, and remove
     device.gatt.connected = false;
     device.dispatchEvent(new Event('gattserverdisconnected'));
     assert.deepEqual(engine.getSnapshot().outputs, []);
-    assert.match(engine.logs[0], /disconnected/);
+    assert.equal(engine.getSnapshot().selectedPortId, 'ble:receiver');
+    await engine.sendCC(40, 127);
+    assert.equal(packets.length, 2);
+
+    t.mock.timers.tick(500);
+    await new Promise(setImmediate);
+    assert.match(engine.logs[0], /reconnect 1\/3 failed: Receiver out of range/);
+    t.mock.timers.tick(1500);
+    await new Promise(setImmediate);
+    assert.equal(engine.getSnapshot().selectedPortId, 'ble:receiver');
+    assert.equal(engine.selectedOutput.device, device);
+    assert.equal(pickerCalls, 1);
+    assert.equal(characteristics, 2);
+    assert.match(engine.logs[0], /Reconnected/);
+    await engine.sendCC(40, 127);
+    assert.deepEqual(packets.slice(2).map((packet) => [...packet.slice(2)]), [[0xb0, 40, 127]]);
+
+    const usbMessages = [];
+    const usb = { id: 'usb', name: 'USB MIDI', send: (bytes) => usbMessages.push(bytes) };
+    navigator.requestMIDIAccess = async () => ({ outputs: new Map([[usb.id, usb]]) });
+    await engine.initMIDI();
+
+    receiverAvailable = false;
+    device.gatt.connected = false;
+    device.dispatchEvent(new Event('gattserverdisconnected'));
+    await engine.sendCC(40, 127);
+    assert.deepEqual(usbMessages, [], 'a dropped receiver must not redirect messages to USB');
+    for (const delay of [500, 1500, 3000, 10000]) {
+        t.mock.timers.tick(delay);
+        await new Promise(setImmediate);
+    }
+    assert.equal(attempts, 6);
+    assert.match(engine.logs[0], /still disconnected/);
+});
+
+function tapTimeline(t) {
+    let now = 0;
+    t.mock.method(performance, 'now', () => now);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const sent = [];
+    engine.selectedOutput = { send: (bytes) => sent.push(bytes) };
+    const sample = (time, mag) => {
+        const elapsed = time - now;
+        now = time;
+        t.mock.timers.tick(elapsed);
+        if (mag !== undefined) engine._onMotion({ acceleration: { x: mag, y: 0, z: 0 } });
+    };
+    return { sent, sample };
+}
+
+test('two quick, distinct impacts trigger double tap with single tap disabled', (t) => {
+    const { sent, sample } = tapTimeline(t);
+    engine.config.tap.enabled = false;
+    sample(0, 15);
+    sample(20, 2);
+    sample(80, 16);
+    sample(100, 2);
+    sample(500);
+    assert.deepEqual(sent, [[0xb0, 40, 127]]);
+
+    sample(600, 15);
+    sample(620, 2);
+    sample(1100);
+    assert.equal(sent.length, 1, 'a lone impact does not send a single tap when disabled');
+});
+
+test('a second impact that starts within the window can settle after it', (t) => {
+    const { sent, sample } = tapTimeline(t);
+    sample(0, 15);
+    sample(20, 2);
+    sample(440, 16);
+    sample(451);
+    assert.deepEqual(sent, []);
+    sample(465, 2);
+    sample(650);
+    assert.deepEqual(sent, [[0xb0, 40, 127]]);
+});
+
+test('ringing impacts and a sustained wave do not produce a false double tap', (t) => {
+    const { sent, sample } = tapTimeline(t);
+    sample(0, 15);
+    sample(20, 2);
+    sample(30, 15);
+    sample(50, 2);
+    sample(200, 16);
+    sample(290, 15);
+    sample(340, 13);
+    sample(380, 2);
+    sample(451);
+    assert.deepEqual(sent, [[0xb0, 39, 127]]);
 });

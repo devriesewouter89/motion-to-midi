@@ -3,6 +3,8 @@ import { getActiveConfig } from './storage.js';
 const SENSOR_ACTIVE_KEY = 'motion_midi_sensors_active_v1';
 const BLE_MIDI_SERVICE = '03b80e5a-ede8-4b33-a751-6ce34ec4c700';
 const BLE_MIDI_CHARACTERISTIC = '7772e5db-3868-4112-a1a9-f2669d106bf3';
+const BLE_RECONNECT_DELAYS = [500, 1500, 3000];
+const MIN_DOUBLE_TAP_GAP = 65;
 
 class MotionMidiEngine {
     constructor() {
@@ -16,7 +18,9 @@ class MotionMidiEngine {
         this.selectedPortId = localStorage.getItem('motion_midi_port_id') || '';
         this.selectedOutput = null;
         this.bleOutput = null;
+        this.bleDevice = null;
         this.connectingBLE = false;
+        this.bleReconnectTimer = null;
 
         this.sensorsRunning = false;
         this.motionReceived = false;
@@ -24,11 +28,10 @@ class MotionMidiEngine {
         this.sensorStalled = false;
         this.watchdogId = null;
 
-        this.prevMag = 0;
+        this.tapArmed = true;
         this.candidateTap = null;
-        this.lastHitTime = 0;
-        this.lastTapHitTime = 0;
-        this.pendingSingleTimer = null;
+        this.lastHitTime = -Infinity;
+        this.pendingTap = null;
 
         this.shakeHits = [];
         this.lastShakeTime = 0;
@@ -83,6 +86,7 @@ class MotionMidiEngine {
     }
 
     reloadConfig() {
+        this._clearTapState();
         const { name, config } = getActiveConfig();
         this.presetName = name;
         this.config = config;
@@ -155,59 +159,103 @@ class MotionMidiEngine {
             this.log('Web Bluetooth is unavailable in this browser. Try Chrome on Android.');
             return;
         }
-        if (this.connectingBLE) return;
+        if (this.connectingBLE) {
+            this.log('A Bluetooth MIDI connection is already in progress.');
+            return;
+        }
 
+        clearTimeout(this.bleReconnectTimer);
+        this.bleReconnectTimer = null;
         this.connectingBLE = true;
-        let device;
         try {
-            device = await navigator.bluetooth.requestDevice({
+            const device = await navigator.bluetooth.requestDevice({
                 filters: [{ services: [BLE_MIDI_SERVICE] }]
             });
             if (this.bleOutput?.device === device && device.gatt.connected) {
                 this.selectPort(this.bleOutput.id);
                 return;
             }
-
-            const server = await device.gatt.connect();
-            const service = await server.getPrimaryService(BLE_MIDI_SERVICE);
-            const characteristic = await service.getCharacteristic(BLE_MIDI_CHARACTERISTIC);
-            if (!characteristic.properties.writeWithoutResponse) {
-                throw new Error('The device does not expose a writable BLE MIDI characteristic.');
-            }
-            const previous = this.bleOutput;
-            let pendingWrite = Promise.resolve();
-            const output = {
-                id: `ble:${device.id}`,
-                name: `${device.name || 'MIDI device'} (BLE)`,
-                device,
-                send: (bytes) => {
-                    // BLE MIDI prefixes each message with a 13-bit millisecond timestamp.
-                    const time = Math.floor(performance.now()) & 0x1fff;
-                    const packet = Uint8Array.of(0x80 | (time >> 7), 0x80 | (time & 0x7f), ...bytes);
-                    const write = () => characteristic.writeValueWithoutResponse(packet);
-                    pendingWrite = pendingWrite.then(write, write);
-                    return pendingWrite;
-                }
-            };
-            device.addEventListener('gattserverdisconnected', () => {
-                if (this.bleOutput !== output) return;
-                this.bleOutput = null;
-                this.refreshPorts();
-                this.log(`${output.name} disconnected. Tap Connect BLE MIDI to reconnect.`);
-            }, { once: true });
-            this.bleOutput = output;
-            this.selectedPortId = output.id;
-            this.refreshPorts();
-            if (previous && previous.device !== device) previous.device.gatt.disconnect();
-            this.log(`Connected to ${output.name}.`);
+            await this._openBLEMIDI(device, true);
         } catch (err) {
-            if (device && device !== this.bleOutput?.device && device.gatt?.connected) {
-                device.gatt.disconnect();
-            }
             this.log(`Bluetooth MIDI connection not completed: ${err.message}`);
         } finally {
             this.connectingBLE = false;
+            if (this.bleDevice && !this.bleOutput) this._scheduleBLEReconnect(this.bleDevice);
         }
+    }
+
+    async _openBLEMIDI(device, select) {
+        let characteristic;
+        try {
+            const server = await device.gatt.connect();
+            const service = await server.getPrimaryService(BLE_MIDI_SERVICE);
+            characteristic = await service.getCharacteristic(BLE_MIDI_CHARACTERISTIC);
+            if (!characteristic.properties.writeWithoutResponse) {
+                throw new Error('The device does not expose a writable BLE MIDI characteristic.');
+            }
+            if (!server.connected) throw new Error('The receiver disconnected during setup.');
+        } catch (err) {
+            if (device.gatt?.connected) device.gatt.disconnect();
+            throw err;
+        }
+
+        const previous = this.bleOutput;
+        let pendingWrite = Promise.resolve();
+        const output = {
+            id: `ble:${device.id}`,
+            name: `${device.name || 'MIDI device'} (BLE)`,
+            device,
+            send: (bytes) => {
+                // BLE MIDI prefixes each message with a 13-bit millisecond timestamp.
+                const time = Math.floor(performance.now()) & 0x1fff;
+                const packet = Uint8Array.of(0x80 | (time >> 7), 0x80 | (time & 0x7f), ...bytes);
+                const write = () => {
+                    if (this.bleOutput !== output || !device.gatt.connected) {
+                        throw new Error('Bluetooth receiver disconnected before sending.');
+                    }
+                    return characteristic.writeValueWithoutResponse(packet);
+                };
+                pendingWrite = pendingWrite.then(write, write);
+                return pendingWrite;
+            }
+        };
+        device.addEventListener('gattserverdisconnected', () => {
+            if (this.bleOutput !== output) return;
+            this.bleOutput = null;
+            this.refreshPorts();
+            this.log(`${output.name} disconnected.`);
+            this._scheduleBLEReconnect(device);
+        }, { once: true });
+        this.bleDevice = device;
+        this.bleOutput = output;
+        if (select) this.selectedPortId = output.id;
+        this.refreshPorts();
+        if (previous && previous.device !== device) previous.device.gatt.disconnect();
+        this.log(`${select ? 'Connected to' : 'Reconnected to'} ${output.name}.`);
+    }
+
+    _scheduleBLEReconnect(device, attempt = 0) {
+        if (this.connectingBLE || this.bleReconnectTimer !== null) return;
+        this.bleReconnectTimer = setTimeout(async () => {
+            this.bleReconnectTimer = null;
+            this.connectingBLE = true;
+            let failed = false;
+            try {
+                await this._openBLEMIDI(device, false);
+            } catch (err) {
+                failed = true;
+                this.log(`Bluetooth MIDI reconnect ${attempt + 1}/${BLE_RECONNECT_DELAYS.length} failed: ${err.message}`);
+            } finally {
+                this.connectingBLE = false;
+            }
+            if (this.bleOutput) return;
+            const nextAttempt = failed ? attempt + 1 : 0;
+            if (nextAttempt < BLE_RECONNECT_DELAYS.length) {
+                this._scheduleBLEReconnect(device, nextAttempt);
+            } else {
+                this.log('Bluetooth MIDI is still disconnected. Tap Connect BLE MIDI to try again.');
+            }
+        }, BLE_RECONNECT_DELAYS[attempt]);
     }
 
     refreshPorts() {
@@ -216,11 +264,12 @@ class MotionMidiEngine {
             : [];
         if (this.bleOutput) this.outputs.push(this.bleOutput);
         let chosen = this.outputs.find((o) => o.id === this.selectedPortId);
-        if (!chosen) {
+        const waitingForBLE = this.bleDevice && this.selectedPortId === `ble:${this.bleDevice.id}`;
+        if (!chosen && !waitingForBLE) {
             chosen = this.outputs.find((o) => o.name?.toLowerCase().includes('widi')) || this.outputs[0] || null;
         }
-        this.selectedOutput = chosen;
-        this.selectedPortId = chosen ? chosen.id : '';
+        this.selectedOutput = chosen || null;
+        if (!waitingForBLE) this.selectedPortId = chosen ? chosen.id : '';
         if (this.selectedPortId) localStorage.setItem('motion_midi_port_id', this.selectedPortId);
         this.emit('ports', this.getSnapshot());
     }
@@ -358,7 +407,6 @@ class MotionMidiEngine {
 
         if (this.calibrating) {
             this.calSamples.push({ t: now, mag });
-            this.prevMag = mag;
             return;
         }
 
@@ -382,79 +430,92 @@ class MotionMidiEngine {
             }
         }
 
-        // 2. Single & Double Tap detection (individual impulse width per tap)
-        const tap = this.config.tap;
-        const dbl = this.config.doubleTap;
-        if (tap && tap.enabled) {
-            const thresh = Number(tap.threshold) || 12;
-            const dblActive = Boolean(dbl && dbl.enabled);
-            const winMs = Math.max(200, Math.min(1200, Number(dbl && dbl.windowMs) || 450));
-            const minSpacing = dblActive && this.pendingSingleTimer ? 110 : Math.max(80, Number(tap.cooldownMs) || 140);
-            const lowBand = thresh * 0.55;
-
-            if (!tap.waveFilter) {
-                if (mag >= thresh && (now - this.lastHitTime) > minSpacing) {
-                    this.lastHitTime = now;
-                    this._routeTapHit(now, mag, tap, dbl);
-                }
-            } else {
-                const maxSpike = Number(tap.maxSpikeMs) || 180;
-                if (mag >= thresh && !this.candidateTap && (now - this.lastHitTime) > minSpacing) {
-                    this.candidateTap = { startT: now, hitT: now, peakMag: mag };
-                }
-                if (this.candidateTap) {
-                    if (mag > this.candidateTap.peakMag) this.candidateTap.peakMag = mag;
-                    const width = now - this.candidateTap.startT;
-                    if (width > maxSpike) {
-                        this.candidateTap = null;
-                    } else if (mag < lowBand || (now - this.candidateTap.hitT) >= 20) {
-                        if (width <= maxSpike && (now - this.lastHitTime) > minSpacing) {
-                            const hitTime = this.candidateTap.hitT;
-                            const peak = this.candidateTap.peakMag;
-                            this.candidateTap = null;
-                            this.lastHitTime = hitTime;
-                            this._routeTapHit(hitTime, peak, tap, dbl);
-                        } else {
-                            this.candidateTap = null;
-                        }
-                    }
-                }
-            }
-        }
-
-        this.prevMag = mag;
+        this._detectTap(mag, now);
     }
 
-    _routeTapHit(hitTime, peakMag, tap, dbl) {
-        const dblActive = Boolean(dbl && dbl.enabled);
-        const winMs = Math.max(200, Math.min(1200, Number(dbl && dbl.windowMs) || 450));
+    _detectTap(mag, now) {
+        const tap = this.config.tap;
+        const dbl = this.config.doubleTap;
+        if (!tap.enabled && !dbl.enabled) return;
 
-        if (!dblActive) {
+        const threshold = Number(tap.threshold) || 12;
+        const belowLowBand = mag < threshold * 0.55;
+        const maxSpike = Number(tap.maxSpikeMs) || 180;
+        if (belowLowBand) this.tapArmed = true;
+
+        if (this.candidateTap) {
+            const candidate = this.candidateTap;
+            if (now - candidate.hitTime > maxSpike || belowLowBand) {
+                this.candidateTap = null;
+                if (now - candidate.hitTime <= maxSpike) {
+                    this._routeTapHit(candidate.hitTime, candidate.peakMag, tap, dbl, maxSpike);
+                }
+            } else {
+                candidate.peakMag = Math.max(candidate.peakMag, mag);
+            }
+            return;
+        }
+
+        const needsRearm = tap.waveFilter || dbl.enabled;
+        if (mag < threshold || (needsRearm && !this.tapArmed)) return;
+        if (needsRearm) this.tapArmed = false;
+        const pairing = this.pendingTap && now <= this.pendingTap.deadline;
+        const spacing = pairing ? MIN_DOUBLE_TAP_GAP : Math.max(80, Number(tap.cooldownMs) || 140);
+        if (now - this.lastHitTime < spacing) return;
+        if (tap.waveFilter) {
+            this.candidateTap = { hitTime: now, peakMag: mag };
+        } else {
+            this._routeTapHit(now, mag, tap, dbl, maxSpike);
+        }
+    }
+
+    _routeTapHit(hitTime, peakMag, tap, dbl, maxSpike) {
+        this.lastHitTime = hitTime;
+        if (!dbl.enabled) {
             this.triggerGesture('tap', tap, 'Tap', `${peakMag.toFixed(1)}m/s²`);
             return;
         }
 
-        if (this.pendingSingleTimer && this.lastTapHitTime > 0) {
-            const gap = Math.round(hitTime - this.lastTapHitTime);
-            if (gap >= 110 && gap <= winMs) {
-                clearTimeout(this.pendingSingleTimer);
-                this.pendingSingleTimer = null;
-                this.lastTapHitTime = 0;
-                this.lastHitTime = hitTime + (Number(tap.cooldownMs) || 160);
-                this.triggerGesture('doubleTap', dbl, 'DoubleTap', `gap=${gap}/${winMs}ms`);
-                return;
-            }
-            this.log(`DblCheck: second hit at ${gap}ms (window ${winMs}ms)`);
+        const winMs = Math.max(150, Math.min(1200, Number(dbl.windowMs) || 450));
+        const first = this.pendingTap;
+        if (first && hitTime <= first.deadline) {
+            clearTimeout(first.timer);
+            this.pendingTap = null;
+            const gap = Math.round(hitTime - first.hitTime);
+            this.triggerGesture('doubleTap', dbl, 'DoubleTap', `gap=${gap}/${winMs}ms`);
             return;
         }
+        if (first) this._finishSingleTap(tap);
 
-        this.lastTapHitTime = hitTime;
-        const savedPeak = peakMag;
-        this.pendingSingleTimer = setTimeout(() => {
-            this.pendingSingleTimer = null;
-            this.lastTapHitTime = 0;
-            this.triggerGesture('tap', tap, 'Tap', `${savedPeak.toFixed(1)}m/s²`);
-        }, winMs);
+        const pending = { hitTime, peakMag, deadline: hitTime + winMs, timer: null };
+        this.pendingTap = pending;
+        pending.timer = setTimeout(() => {
+            const candidate = this.candidateTap;
+            // A second impact that started in time can finish after the pairing window.
+            if (candidate && candidate.hitTime <= pending.deadline) {
+                const remaining = candidate.hitTime + maxSpike - performance.now();
+                if (remaining > 0) {
+                    pending.timer = setTimeout(() => this._finishSingleTap(tap), remaining);
+                    return;
+                }
+            }
+            this._finishSingleTap(tap);
+        }, Math.max(0, pending.deadline - performance.now()));
+    }
+
+    _finishSingleTap(tap) {
+        const pending = this.pendingTap;
+        clearTimeout(pending.timer);
+        this.pendingTap = null;
+        if (tap.enabled) this.triggerGesture('tap', tap, 'Tap', `${pending.peakMag.toFixed(1)}m/s²`);
+    }
+
+    _clearTapState() {
+        if (this.pendingTap) clearTimeout(this.pendingTap.timer);
+        this.pendingTap = null;
+        this.candidateTap = null;
+        this.tapArmed = true;
+        this.lastHitTime = -Infinity;
     }
 
     _handleOrientation(e) {
@@ -514,6 +575,7 @@ class MotionMidiEngine {
         }
         if (this.calTimer) clearTimeout(this.calTimer);
         this.calSamples = [];
+        this._clearTapState();
         this.calibrating = true;
         this.log(`Calibration started (${Math.round(durationMs / 1000)}s) — MIDI paused.`);
         this.emit('calibration', this.getSnapshot());
